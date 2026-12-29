@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Pelicurl">
+  <title>Pelicurl</title>
+  <clipPath id="tile"><rect width="512" height="512" rx="116"/></clipPath>
+  <rect width="512" height="512" rx="116" fill="#12355b"/>
+  <!-- Neck and head -->
+  <path clip-path="url(#tile)" d="M92 512C70 420 122 372 122 306C122 262 88 236 88 178C88 112 136 70 194 70C250 70 288 108 292 160L240 262C222 300 246 346 246 408C246 450 238 484 226 512Z" fill="#fff"/>
+  <!-- Pouch, carrying the payload -->
+  <path d="M206 190H462C462 306 408 388 326 388C246 388 200 296 206 190Z" fill="#ffb224"/>
+  <!-- Upper bill, with the hook at the tip -->
+  <path d="M214 142C300 150 386 160 448 166C474 169 486 184 480 206C476 220 462 222 456 210H214C194 210 184 194 186 174C188 154 198 141 214 142Z" fill="#ff7a3d"/>
+  <circle cx="196" cy="112" r="16" fill="#12355b"/>
+  <!-- { } -->
+  <g fill="none" stroke="#12355b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M304 246C286 246 286 256 286 268C286 284 282 292 268 294C282 296 286 304 286 320C286 332 286 342 304 342"/>
+    <path d="M352 246C370 246 370 256 370 268C370 284 374 292 388 294C374 296 370 304 370 320C370 332 370 342 352 342"/>
+  </g>
+</svg>

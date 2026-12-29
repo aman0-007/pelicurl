@@ -1,7 +1,30 @@
 {
-  "name": "api-proxy",
+  "name": "pelicurl",
   "version": "1.0.0",
-  "description": "Backend proxy for custom API client",
+  "private": true,
+  "description": "Send HTTP requests, test APIs and chain them into workflows, from your own computer. No account, no cloud, no build step.",
+  "license": "MIT",
+  "author": "aman0-007",
+  "homepage": "https://github.com/aman0-007/api-proxy#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aman0-007/api-proxy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aman0-007/api-proxy/issues"
+  },
+  "keywords": [
+    "api-client",
+    "http-client",
+    "rest-client",
+    "api-testing",
+    "curl",
+    "openapi",
+    "proxy",
+    "workflows",
+    "local-first",
+    "postman-alternative"
+  ],
   "main": "src/index.js",
   "type": "module",
   "scripts": {
@@ -16,6 +39,6 @@
     "express": "^4.18.2"
   },
   "engines": {
-    "node": ">=20.3"
+    "node": ">=20.12"
   }
 }

@@ -55,7 +55,7 @@ window.StorageService = {
         return defaults;
     },
     setProfilesData(data) {
-        localStorage.setItem('apiEnvProfiles', JSON.stringify(data));
+        this.write('apiEnvProfiles', data);
         window.dispatchEvent(new Event('envChanged'));
     },
     // Secret variables: values masked in the UI and left out of backups unless asked.
@@ -89,16 +89,38 @@ window.StorageService = {
         this.setProfilesData(data);
     },
     get(key) {
-        try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (e) { return []; }
+        try {
+            const list = JSON.parse(localStorage.getItem(key) || '[]');
+            return Array.isArray(list) ? list : [];
+        } catch (e) { return []; }
     },
-    set(key, val) {
-        localStorage.setItem(key, JSON.stringify(val));
+    set(key, val, options) {
+        return this.write(key, val, options);
+    },
+    // Returns false (and says so) when the browser's storage is full, instead of failing silently
+    write(key, val, { quiet = false } = {}) {
+        try {
+            localStorage.setItem(key, JSON.stringify(val));
+            return true;
+        } catch (e) {
+            console.warn(`Could not store ${key}:`, e);
+            if (!quiet) Toast.show('Not saved: browser storage is full. Delete large saved requests or workflows first.', 'error');
+            return false;
+        }
+    },
+    // A copy of a request without file contents, which would quickly fill the browser's storage
+    withoutFiles(state) {
+        return {
+            ...state,
+            binaryFile: state.binaryFile ? { ...state.binaryFile, base64: '' } : null,
+            rawFormData: (state.rawFormData || []).map(f => (f.type === 'file' ? { ...f, value: '', filename: '' } : f))
+        };
     },
     generateId() { return '_' + Math.random().toString(36).substr(2, 9); },
-    applyEnv(str) {
-        if (!str) return str;
-        const env = this.getActiveEnv();
-        return str.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key) => env[key] !== undefined ? env[key] : match);
+    // Fill in {{variables}}, from the active environment unless other values are given
+    applyEnv(str, vars = this.getActiveEnv()) {
+        if (!str || typeof str !== 'string') return str;
+        return str.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key) => Object.hasOwn(vars, key) && vars[key] != null ? vars[key] : match);
     },
     // Substitute variables in every string of an object (keys too); file contents are left alone
     applyEnvDeep(value) {
@@ -117,7 +139,7 @@ window.StorageService = {
         for (const str of strings) {
             if (typeof str !== 'string' || !str.includes('{{')) continue;
             for (const m of str.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)) {
-                if (env[m[1]] === undefined) missing.add(m[1]);
+                if (!Object.hasOwn(env, m[1])) missing.add(m[1]);
             }
         }
         return [...missing];
@@ -168,7 +190,7 @@ window.StorageService = {
                         headers: { 'Content-Type': 'application/json' },
                         authType: 'inherit',
                         bodyFormat: 'json',
-                        body: '{\n  "userId": {{userId}},\n  "title": "Post published by {{authorName}}",\n  "body": "Automated pipeline test run via API Client Pro Dynamic Request Chaining."\n}',
+                        body: '{\n  "userId": {{userId}},\n  "title": "Post published by {{authorName}}",\n  "body": "Automated pipeline test run by a Pelicurl workflow."\n}',
                         params: {},
                         extracts: [
                             { id: 'ext_3', target: 'body_json', sourcePath: 'id', variableName: 'newPostId', saveToEnv: true }
@@ -213,7 +235,7 @@ window.StorageService = {
         this.saveChains([sample, ...this.getChains().filter(c => c.id !== sample.id)]);
     },
     saveChains(chains) {
-        localStorage.setItem('apiChains', JSON.stringify(chains));
+        return this.write('apiChains', chains);
     },
     getChain(id) {
         const chains = this.getChains();
@@ -244,91 +266,177 @@ window.encodeBasicAuth = (user, pass) => {
     return btoa(bin);
 };
 
-window.FormatterService = {
-    jsonToXML(obj) {
-        if (typeof obj !== 'object' || obj === null) return String(obj);
-        let xml = '';
-        for (let key in obj) {
-            if (obj.hasOwnProperty(key)) {
-                let val = obj[key];
-                let tag = key.replace(/[^a-zA-Z0-9_-]/g, ''); if (!tag) tag = 'item';
-                if (Array.isArray(val)) val.forEach(v => { xml += `<${tag}>\n${this.jsonToXML(v)}</${tag}>\n`; });
-                else if (typeof val === 'object') xml += `<${tag}>\n${this.jsonToXML(val)}</${tag}>\n`;
-                else xml += `<${tag}>${val}</${tag}>\n`;
-            }
+// JSON.parse rounds numbers above 2^53, so ids like 12345678901234567890 would be shown, copied
+// and sent wrongly. These helpers work on the text itself and keep every digit.
+window.JsonText = {
+    BIG: '\uE000', // marks a number that is kept as text (a private-use character, never in real data)
+    TOKENS: /"[^"\\]*(?:\\.[^"\\]*)*"|[{}[\],:]|[^\s{}[\],:"]+/g,
+
+    // Re-indent JSON without changing any value. Throws if the text isn't valid JSON.
+    format(text, indent = 2) {
+        JSON.parse(text);
+        const tokens = text.match(this.TOKENS) || [];
+        const out = [];
+        let depth = 0;
+        const newline = () => `\n${' '.repeat(depth * indent)}`;
+        for (let i = 0; i < tokens.length; i++) {
+            const t = tokens[i];
+            if (t === '{' || t === '[') {
+                if (tokens[i + 1] === '}' || tokens[i + 1] === ']') { out.push(t, tokens[++i]); continue; }
+                depth++;
+                out.push(t, newline());
+            } else if (t === '}' || t === ']') {
+                depth--;
+                out.push(newline(), t);
+            } else if (t === ',') out.push(t, newline());
+            else if (t === ':') out.push(': ');
+            else out.push(t);
         }
-        return xml;
+        return out.join('');
     },
-    jsonToCSV(obj) {
-        if (typeof obj !== 'object' || obj === null) return String(obj);
-        const arr = Array.isArray(obj) ? obj : [obj];
-        if (arr.length === 0) return '';
-        const keys = Object.keys(arr[0]);
-        const rows = arr.map(row => keys.map(k => {
-            let val = row[k];
-            if (typeof val === 'object') val = JSON.stringify(val);
-            return `"${String(val).replace(/"/g, '""')}"`;
-        }).join(','));
-        return [keys.join(','), ...rows].join('\n');
+
+    isRounded(token) {
+        return /^-?\d{16,}$/.test(token) && String(Number(token)) !== token;
     },
-    formatOutput(data, fmt) {
+
+    hasBigNumbers(text) {
+        return /\d{16}/.test(text) && (text.match(this.TOKENS) || []).some(t => this.isRounded(t));
+    },
+
+    // Like JSON.parse, but numbers that would be rounded become strings (after `mark`)
+    parse(text, mark = '') {
+        if (!/\d{16}/.test(text)) return JSON.parse(text);
+        JSON.parse(text);
+        return JSON.parse(text.replace(this.TOKENS, t => (this.isRounded(t) ? `"${mark}${t}"` : t)));
+    }
+};
+
+window.FormatterService = {
+    escapeXML(value) {
+        return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    },
+    jsonToXML(value, depth = 1) {
+        const pad = '  '.repeat(depth);
+        const element = (tag, v) => {
+            if (v === null || v === undefined || v === '') return `${pad}<${tag}/>\n`;
+            if (typeof v === 'object') return `${pad}<${tag}>\n${this.jsonToXML(v, depth + 1)}${pad}</${tag}>\n`;
+            return `${pad}<${tag}>${this.escapeXML(v)}</${tag}>\n`;
+        };
+        if (typeof value !== 'object' || value === null) return element('item', value);
+        if (Array.isArray(value)) return value.map(v => element('item', v)).join('');
+        return Object.entries(value).map(([key, v]) => {
+            let tag = key.replace(/[^\w.-]/g, '_') || 'item';
+            if (!/^[A-Za-z_]/.test(tag)) tag = `_${tag}`; // a name can't start with a digit, dot or dash
+            return Array.isArray(v) ? v.map(item => element(tag, item)).join('') : element(tag, v);
+        }).join('');
+    },
+    jsonToCSV(value) {
+        const rows = Array.isArray(value) ? value : [value];
+        if (!rows.length) return '';
+        const isRecord = (row) => row !== null && typeof row === 'object' && !Array.isArray(row);
+        const cell = (v) => {
+            if (v === null || v === undefined) return '';
+            return `"${(typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/"/g, '""')}"`;
+        };
+        if (!rows.some(isRecord)) return ['"value"', ...rows.map(cell)].join('\n');
+        // Rows may have different keys: use every key, in the order they first appear
+        const keys = [...new Set(rows.filter(isRecord).flatMap(row => Object.keys(row)))];
+        return [keys.map(cell).join(','), ...rows.map(row => keys.map(k => cell(isRecord(row) ? row[k] : undefined)).join(','))].join('\n');
+    },
+    // `text` is the response exactly as it arrived; without it, `data` is turned back into JSON
+    formatOutput(data, fmt, text = null) {
         if (data == null) return 'No data';
         if (typeof data === 'object' && data._isBinary) {
             return `${data.preview}\n\nBase64 Data URI: ${data.dataUri.slice(0, 100)}... (${data.sizeBytes} bytes total)`;
         }
-        let isObj = typeof data === 'object';
-        let str = isObj ? JSON.stringify(data) : String(data);
-        try {
-            if (fmt === 'json') return JSON.stringify(isObj ? data : JSON.parse(str), null, 2);
-            else if (fmt === 'xml') return isObj ? `<root>\n${this.jsonToXML(data)}</root>` : str;
-            else if (fmt === 'csv') return isObj ? this.jsonToCSV(data) : str;
-            else if (fmt === 'text') return isObj ? JSON.stringify(data, null, 2) : str;
-            else return isObj ? JSON.stringify(data, null, 2) : (JSON.parse(str) ? JSON.stringify(JSON.parse(str), null, 2) : str);
-        } catch (e) { return str; }
+        if (typeof data !== 'object') {
+            const str = String(data);
+            if (fmt !== 'json' && fmt !== 'auto') return str;
+            try { return JsonText.format(str); } catch (e) { return str; }
+        }
+        const source = text ?? JSON.stringify(data);
+        if (fmt === 'text') return text ?? JSON.stringify(data, null, 2);
+        if (fmt === 'xml') return `<root>\n${this.jsonToXML(JsonText.parse(source))}</root>`;
+        if (fmt === 'csv') return this.jsonToCSV(JsonText.parse(source));
+        return JsonText.format(source);
     }
 };
 
 window.ApiService = {
     TOKEN_KEY: 'proxyToken',
 
-    // `signal` lets the caller cancel; the proxy then aborts the upstream request too
-    async execute(state, { signal } = {}) {
-        let targetUrl = StorageService.applyEnv(state.url);
-        const headers = {}; 
-        Object.entries(state.headers || {}).forEach(([k,v]) => {
-            headers[StorageService.applyEnv(k)] = StorageService.applyEnv(v);
-        });
+    // Set a header, replacing one that differs only in upper/lower case
+    setHeader(headers, name, value) {
+        const existing = Object.keys(headers).find(k => k.toLowerCase() === name.toLowerCase());
+        if (existing) delete headers[existing];
+        headers[name] = value;
+    },
+    hasHeader(headers, name) {
+        return Object.keys(headers).some(k => k.toLowerCase() === name.toLowerCase());
+    },
 
+    // Enabled rows as [key, value] pairs. Rows can repeat a key (?tag=a&tag=b), a plain object can't.
+    pairs(rows, fallback = {}) {
+        return Array.isArray(rows)
+            ? rows.filter(r => r.enabled !== false && r.key).map(r => [r.key, r.value ?? ''])
+            : Object.entries(fallback || {});
+    },
+
+    // Query string for [key, value] pairs. keepVars leaves {{variables}} readable instead of encoding them.
+    encodePairs(pairs, { keepVars = false } = {}) {
+        const query = new URLSearchParams(pairs.map(([k, v]) => [k, String(v ?? '')])).toString();
+        return keepVars ? query.replace(/%7B%7B([\w.+-]+?)%7D%7D/g, (m, name) => `{{${name.replace(/\+/g, '')}}}`) : query;
+    },
+
+    // Add a query string to a URL that may already have one, or a #fragment (which is never sent)
+    appendQuery(url, query) {
+        if (!query) return url;
+        const base = url.split('#')[0];
+        const joiner = !base.includes('?') ? '?' : (/[?&]$/.test(base) ? '' : '&');
+        return base + joiner + query;
+    },
+
+    CONTENT_TYPES: { json: 'application/json', xml: 'application/xml', text: 'text/plain', urlencoded: 'application/x-www-form-urlencoded' },
+
+    // The response body as text, exactly as received where possible
+    bodyText(result) {
+        const { data, text } = result;
+        if (typeof text === 'string') return text;
+        if (data && typeof data === 'object') return data._isBinary ? data.preview : JSON.stringify(data);
+        return String(data ?? '');
+    },
+
+    // `signal` lets the caller cancel; the proxy then aborts the upstream request too.
+    // `vars` are the values for {{variables}}: the active environment, unless a workflow passes its own.
+    async execute(state, { signal, vars = StorageService.getActiveEnv() } = {}) {
+        const fill = (v) => StorageService.applyEnv(v == null ? '' : String(v), vars);
+        const method = String(state.method || 'GET').toUpperCase();
+
+        let targetUrl = fill(state.url).trim();
         if (!targetUrl) throw new Error('URL is required');
+        if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(targetUrl)) targetUrl = `http://${targetUrl}`;
 
-        // Append query parameters
-        const queryParams = { ...(state.params || {}) };
+        const headers = {};
+        Object.entries(state.headers || {}).forEach(([k, v]) => { headers[fill(k)] = fill(v); });
+        const query = this.pairs(state.rawParams, state.params).map(([k, v]) => [fill(k), fill(v)]);
 
         // Handle Auth Types
         if (state.authType === 'bearer' && state.authToken) {
-            const prefix = state.authPrefix ? StorageService.applyEnv(state.authPrefix).trim() : 'Bearer';
-            const token = StorageService.applyEnv(state.authToken).trim();
-            headers['Authorization'] = prefix ? `${prefix} ${token}` : token;
+            const prefix = state.authPrefix ? fill(state.authPrefix).trim() : 'Bearer';
+            const token = fill(state.authToken).trim();
+            this.setHeader(headers, 'Authorization', prefix ? `${prefix} ${token}` : token);
         } else if (state.authType === 'basic' && (state.authUser || state.authPass)) {
-            const user = StorageService.applyEnv(state.authUser || '');
-            const pass = StorageService.applyEnv(state.authPass || '');
-            headers['Authorization'] = 'Basic ' + encodeBasicAuth(user, pass);
+            this.setHeader(headers, 'Authorization', 'Basic ' + encodeBasicAuth(fill(state.authUser), fill(state.authPass)));
         } else if (state.authType === 'apikey' && state.apiKeyName) {
-            const keyName = StorageService.applyEnv(state.apiKeyName).trim();
-            const keyVal = StorageService.applyEnv(state.apiKeyValue || '').trim();
-            if (state.apiKeyAddTo === 'query') {
-                queryParams[keyName] = keyVal;
-            } else {
-                headers[keyName] = keyVal;
-            }
+            const keyName = fill(state.apiKeyName).trim();
+            const keyVal = fill(state.apiKeyValue).trim();
+            if (state.apiKeyAddTo === 'query') query.push([keyName, keyVal]);
+            else this.setHeader(headers, keyName, keyVal);
         }
 
-        const paramsStr = new URLSearchParams(queryParams).toString();
-        if (paramsStr) targetUrl += (targetUrl.includes('?') ? '&' : '?') + paramsStr;
-
         const payload = {
-            targetUrl,
-            method: state.method,
+            targetUrl: this.appendQuery(targetUrl, this.encodePairs(query)),
+            method,
             headers,
             followRedirects: state.followRedirects !== false
         };
@@ -336,57 +444,42 @@ window.ApiService = {
         if (timeoutSec > 0) payload.timeoutMs = timeoutSec * 1000;
 
         // Handle Body Formats
-        if (state.method !== 'GET' && state.method !== 'HEAD') {
-            if (state.bodyFormat === 'none') {
-                // No body
-            } else if (state.bodyFormat === 'form-data') {
-                payload.isMultipart = true;
-                payload.multipartFields = (state.rawFormData || []).filter(f => f.enabled !== false && f.key).map(f => {
-                    if (f.type === 'file') {
-                        return {
-                            key: StorageService.applyEnv(f.key),
-                            type: 'file',
-                            filename: f.filename || 'file.bin',
-                            contentType: f.contentType || 'application/octet-stream',
-                            value: f.value // base64 string
-                        };
-                    }
-                    return {
-                        key: StorageService.applyEnv(f.key),
-                        type: 'text',
-                        value: StorageService.applyEnv(f.value || '')
-                    };
-                });
-            } else if (state.bodyFormat === 'urlencoded') {
-                if (Array.isArray(state.rawUrlencoded)) {
-                    const searchParams = new URLSearchParams();
-                    state.rawUrlencoded.filter(p => p.enabled !== false && p.key).forEach(p => {
-                        searchParams.append(StorageService.applyEnv(p.key), StorageService.applyEnv(p.value || ''));
-                    });
-                    payload.body = searchParams.toString();
-                } else {
-                    // Raw "a=1&b=2" string (used by workflow steps); also accept one pair per line
-                    payload.body = StorageService.applyEnv(state.body || '').split('\n').map(l => l.trim()).filter(Boolean).join('&');
-                }
-                if (!Object.keys(headers).some(k => k.toLowerCase() === 'content-type')) {
-                    headers['Content-Type'] = 'application/x-www-form-urlencoded';
-                }
-            } else if (state.bodyFormat === 'binary') {
-                if (state.binaryFile && state.binaryFile.base64) {
-                    payload.isBinary = true;
-                    payload.binaryBody = state.binaryFile.base64;
-                    payload.binaryContentType = state.binaryFile.type || 'application/octet-stream';
-                    if (!Object.keys(headers).some(k => k.toLowerCase() === 'content-type')) {
-                        headers['Content-Type'] = payload.binaryContentType;
-                    }
-                }
-            } else {
-                // json, xml, text
-                payload.body = StorageService.applyEnv(state.body || '');
-                if (!Object.keys(headers).some(k => k.toLowerCase() === 'content-type')) {
-                    headers['Content-Type'] = state.bodyFormat === 'json' ? 'application/json' : (state.bodyFormat === 'xml' ? 'application/xml' : 'text/plain');
-                }
+        const bodyFormat = state.bodyFormat || 'none';
+        const defaultContentType = (type) => { if (!this.hasHeader(headers, 'Content-Type')) headers['Content-Type'] = type; };
+        if (method === 'GET' || method === 'HEAD' || bodyFormat === 'none') {
+            // No body
+        } else if (bodyFormat === 'form-data') {
+            payload.isMultipart = true;
+            payload.multipartFields = (state.rawFormData || []).filter(f => f.enabled !== false && f.key).map(f => {
+                if (f.type !== 'file') return { key: fill(f.key), type: 'text', value: fill(f.value) };
+                // History and restored tabs don't keep file contents. (An empty file has a name but no contents.)
+                if (!f.value && !f.filename) throw new Error(`Choose a file for the form field "${f.key}"`);
+                return {
+                    key: fill(f.key),
+                    type: 'file',
+                    filename: f.filename || 'file.bin',
+                    contentType: f.contentType || 'application/octet-stream',
+                    value: f.value // base64 string
+                };
+            });
+        } else if (bodyFormat === 'urlencoded') {
+            payload.body = Array.isArray(state.rawUrlencoded)
+                ? this.encodePairs(this.pairs(state.rawUrlencoded).map(([k, v]) => [fill(k), fill(v)]))
+                // Raw "a=1&b=2" string (used by workflow steps); also accept one pair per line
+                : fill(state.body).split('\n').map(l => l.trim()).filter(Boolean).join('&');
+            defaultContentType(this.CONTENT_TYPES.urlencoded);
+        } else if (bodyFormat === 'binary') {
+            if (!state.binaryFile) throw new Error('Choose a file to send as the request body');
+            if (state.binaryFile.base64) {
+                payload.isBinary = true;
+                payload.binaryBody = state.binaryFile.base64;
+                payload.binaryContentType = state.binaryFile.type || 'application/octet-stream';
+                defaultContentType(payload.binaryContentType);
             }
+        } else {
+            payload.body = fill(state.body);
+            // An empty body has no type; announcing JSON and sending nothing makes many servers answer 400
+            if (payload.body) defaultContentType(this.CONTENT_TYPES[bodyFormat] || 'text/plain');
         }
 
         return this.sendToProxy(payload, signal);
@@ -432,7 +525,8 @@ window.ApiService = {
 // Backup / restore of everything kept in this browser, and single-workflow files.
 // Restoring merges: items with the same id are replaced, everything else is kept.
 window.BackupService = {
-    FORMAT: 'api-client-pro',
+    FORMAT: 'pelicurl',
+    OLD_FORMATS: ['api-client-pro'], // the app's earlier name: files made then still work
     VERSION: 1,
 
     wrap(type, body) {
@@ -458,6 +552,10 @@ window.BackupService = {
         });
     },
 
+    isOurs(file) {
+        return !!file && (file.format === this.FORMAT || this.OLD_FORMATS.includes(file.format));
+    },
+
     createWorkflowExport(chain) {
         return this.wrap('workflow', { workflow: chain });
     },
@@ -466,11 +564,25 @@ window.BackupService = {
         return w && typeof w === 'object' && typeof w.name === 'string' && Array.isArray(w.steps);
     },
 
+    // Every workflow and step needs an id of its own; files edited by hand may lack or repeat them
+    cleanWorkflow(workflow) {
+        const copy = JSON.parse(JSON.stringify(workflow));
+        const newId = (prefix) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const ids = new Set();
+        copy.id = copy.id ? String(copy.id) : newId('chain');
+        copy.steps = copy.steps.filter(s => s && typeof s === 'object').map(s => {
+            const id = s.id && !ids.has(String(s.id)) ? String(s.id) : newId('step');
+            ids.add(id);
+            return { ...s, id };
+        });
+        return copy;
+    },
+
     // Workflow files are always added as a new workflow (never overwrite one you have)
     importWorkflow(workflow) {
-        const copy = JSON.parse(JSON.stringify(workflow));
+        const copy = this.cleanWorkflow(workflow);
         const chains = StorageService.getChains();
-        if (!copy.id || chains.some(c => c.id === copy.id)) copy.id = `chain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        if (chains.some(c => c.id === copy.id)) copy.id = `chain_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         if (chains.some(c => c.name === copy.name)) copy.name = `${copy.name} (imported)`;
         StorageService.saveChains([...chains, copy]);
         return copy;
@@ -490,10 +602,11 @@ window.BackupService = {
             if (!this.isWorkflow(wf)) throw new Error('This workflow file is incomplete');
             return { kind: 'workflow', workflow: this.importWorkflow(wf) };
         }
-        if (file.format !== this.FORMAT || file.type !== 'backup' || !file.data) {
-            throw new Error('Not an API Client Pro backup or workflow file');
+        if (!this.isOurs(file) || file.type !== 'backup' || !file.data) {
+            throw new Error('Not a Pelicurl backup or workflow file');
         }
         const { environments, workflows, collections, history } = file.data;
+        const isRequest = (item) => item && typeof item === 'object' && typeof item.url === 'string';
         const summary = { kind: 'backup', environments: 0, workflows: 0, collections: 0, history: 0 };
 
         if (environments?.profiles && typeof environments.profiles === 'object') {
@@ -514,17 +627,19 @@ window.BackupService = {
             StorageService.setProfilesData(current);
         }
         if (Array.isArray(workflows)) {
-            const valid = workflows.filter(w => this.isWorkflow(w));
+            const valid = workflows.filter(w => this.isWorkflow(w)).map(w => this.cleanWorkflow(w));
             StorageService.saveChains(this.mergeById(StorageService.getChains(), valid));
             summary.workflows = valid.length;
         }
         if (Array.isArray(collections)) {
-            StorageService.set('apiCollections', this.mergeById(StorageService.get('apiCollections'), collections));
-            summary.collections = collections.length;
+            const valid = collections.filter(isRequest);
+            StorageService.set('apiCollections', this.mergeById(StorageService.get('apiCollections'), valid));
+            summary.collections = valid.length;
         }
         if (Array.isArray(history)) {
             const seen = new Set();
-            const merged = [...history, ...StorageService.get('apiHistory')]
+            const valid = history.filter(isRequest);
+            const merged = [...valid, ...StorageService.get('apiHistory')]
                 .filter(h => {
                     const key = `${h.timestamp}|${h.method}|${h.url}`;
                     return seen.has(key) ? false : seen.add(key);
@@ -532,7 +647,7 @@ window.BackupService = {
                 .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
                 .slice(0, 50);
             StorageService.set('apiHistory', merged);
-            summary.history = history.length;
+            summary.history = valid.length;
         }
         return summary;
     }
@@ -542,16 +657,15 @@ window.ChainService = {
     resolvePath(obj, path) {
         if (!path || obj === null || obj === undefined) return obj;
         // Strip leading $ or $. or $[ if provided
-        let cleanPath = String(path).trim().replace(/^\$(\.?)/, '');
+        // ("$ref" or "$id" is a key that merely starts with one)
+        const cleanPath = String(path).trim().replace(/^\$(?=[.[]|$)\.?/, '');
         if (!cleanPath) return obj;
 
-        // Convert bracket notation [0] or ['id'] or ["id"] to .0 or .id
-        const normalized = cleanPath
-            .replace(/\[\s*['"]?([^'"\]]+)['"]?\s*\]/g, '.$1')
-            .replace(/^\./, '');
-
-        if (!normalized) return obj;
-        const parts = normalized.split('.');
+        const parts = [];
+        // Split into keys: name, .name, [0], ['any key'] (quoted keys may contain dots)
+        for (const m of cleanPath.matchAll(/\[\s*(?:'([^']*)'|"([^"]*)"|([^\]]*?))\s*\]|([^.[\]]+)/g)) {
+            parts.push(m[1] ?? m[2] ?? m[3] ?? m[4]);
+        }
         let current = obj;
         for (let i = 0; i < parts.length; i++) {
             const part = parts[i];
@@ -573,13 +687,6 @@ window.ChainService = {
         return current;
     },
 
-    applyVariables(str, context) {
-        if (!str || typeof str !== 'string') return str;
-        return str.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (match, key) => {
-            return context[key] !== undefined ? context[key] : match;
-        });
-    },
-
     // Workflow auth uses short keys; steps / the request editor use the long ones
     AUTH_FIELDS: { token: 'authToken', prefix: 'authPrefix', user: 'authUser', pass: 'authPass', keyName: 'apiKeyName', keyValue: 'apiKeyValue', keyAddTo: 'apiKeyAddTo' },
 
@@ -596,15 +703,20 @@ window.ChainService = {
         return auth;
     },
 
-    parseJSON(data) {
-        if (typeof data !== 'string') return data;
-        try { return JSON.parse(data); } catch (e) { return data; }
+    // The response as data to pick values from. Large numbers stay exact, as text.
+    responseJSON(response) {
+        if (response.data?._isBinary) return response.data;
+        try { return JsonText.parse(ApiService.bodyText(response)); } catch (e) { return response.data; }
     },
 
     async executeStep(step, runtimeContext = {}, workflowAuth = null) {
         const startTime = Date.now();
         const logs = [];
         const scriptVars = {};
+        const unset = new Set(); // variables that scripts removed
+        const applyVarChanges = (changes, target) => Object.entries(changes || {}).forEach(([k, v]) => {
+            if (v === null) { unset.add(k); delete target[k]; } else { unset.delete(k); target[k] = v; }
+        });
 
         // Pre-request script: sees the step before variables are filled in, can set env/workflow variables
         // and change the request. Its changes apply to this request.
@@ -613,38 +725,36 @@ window.ChainService = {
             const pre = await ScriptRunner.run(step.preScript, { env: StorageService.getActiveEnv(), vars: { ...runtimeContext }, request: template });
             logs.push(...pre.logs.map(l => ({ ...l, phase: 'pre' })));
             ScriptRunner.applyEnvChanges(pre.envChanges);
-            Object.entries(pre.varChanges || {}).forEach(([k, v]) => { if (v !== null) scriptVars[k] = v; });
+            applyVarChanges(pre.varChanges, scriptVars);
             if (pre.error) {
-                return { passed: false, duration: Date.now() - startTime, error: `Pre-request script error: ${pre.error}`, status: 0, statusText: 'Script error', headers: {}, data: null, extracted: scriptVars, assertions: [], logs };
+                return { passed: false, duration: Date.now() - startTime, error: `Pre-request script error: ${pre.error}`, status: 0, statusText: 'Script error', headers: {}, data: null, extracted: scriptVars, unset: [...unset], assertions: [], logs };
             }
             if (pre.request) template = { ...template, ...pre.request };
         }
 
-        const context = { ...StorageService.getActiveEnv(), ...runtimeContext, ...scriptVars };
-        const sub = (v) => this.applyVariables(v == null ? '' : String(v), context);
-        const subObj = (obj) => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [sub(k), sub(v)]));
-        const auth = this.resolveAuth(step, workflowAuth);
+        const runtime = { ...runtimeContext, ...scriptVars };
+        unset.forEach(k => delete runtime[k]);
+        const context = { ...StorageService.getActiveEnv(), ...runtime };
+        const sub = (v) => StorageService.applyEnv(v == null ? '' : String(v), context);
 
         const requestState = {
-            ...auth,
-            authToken: sub(auth.authToken),
-            authUser: sub(auth.authUser),
-            authPass: sub(auth.authPass),
-            apiKeyName: sub(auth.apiKeyName),
-            apiKeyValue: sub(auth.apiKeyValue),
-            method: String(template.method || 'GET').toUpperCase(),
-            url: sub(template.url),
-            headers: subObj(template.headers),
-            params: subObj(template.params),
+            ...this.resolveAuth(step, workflowAuth),
+            method: template.method,
+            url: template.url,
+            headers: template.headers,
+            params: template.params,
             bodyFormat: step.bodyFormat || 'none',
-            body: sub(template.body),
+            body: template.body,
             rawFormData: step.rawFormData,
-            binaryFile: step.binaryFile
+            binaryFile: step.binaryFile,
+            followRedirects: step.followRedirects,
+            timeoutSec: step.timeoutSec
         };
 
         let response;
+        const requestStart = Date.now(); // scripts don't count towards the response time
         try {
-            response = await ApiService.execute(requestState);
+            response = await ApiService.execute(requestState, { vars: context });
         } catch (err) {
             return {
                 passed: false,
@@ -655,14 +765,17 @@ window.ChainService = {
                 headers: {},
                 data: null,
                 extracted: scriptVars,
+                unset: [...unset],
                 assertions: [],
                 logs
             };
         }
 
-        const duration = Date.now() - startTime;
-        const json = this.parseJSON(response.data);
-        const bodyText = typeof response.data === 'object' && response.data !== null ? JSON.stringify(response.data) : String(response.data ?? '');
+        const duration = Date.now() - requestStart;
+        const json = this.responseJSON(response);
+        const bodyText = ApiService.bodyText(response);
+        // Text checks shouldn't depend on how the server spaces its JSON
+        const compactText = response.data && typeof response.data === 'object' ? JSON.stringify(response.data) : bodyText;
         const findHeader = (name) => {
             const target = String(name || '').trim().toLowerCase();
             const hit = Object.entries(response.headers || {}).find(([k]) => k.toLowerCase() === target);
@@ -699,7 +812,7 @@ window.ChainService = {
                     return { type: a.type, passed, message: passed ? `${duration}ms < ${limit}ms` : `${duration}ms exceeded ${limit}ms` };
                 }
                 case 'body_contains': {
-                    const passed = bodyText.includes(expected);
+                    const passed = bodyText.includes(expected) || compactText.includes(expected);
                     return { type: a.type, passed, message: passed ? `Body contains "${expected}"` : `Body does not contain "${expected}"` };
                 }
                 case 'json_path_exists': {
@@ -722,12 +835,12 @@ window.ChainService = {
         if (ScriptRunner.hasCode(step.testScript)) {
             const test = await ScriptRunner.run(step.testScript, {
                 env: StorageService.getActiveEnv(),
-                vars: { ...runtimeContext, ...extracted },
+                vars: { ...runtime, ...extracted },
                 response: { status: response.status, statusText: response.statusText, headers: response.headers || {}, body: bodyText, time: duration }
             });
             logs.push(...test.logs.map(l => ({ ...l, phase: 'test' })));
             ScriptRunner.applyEnvChanges(test.envChanges);
-            Object.entries(test.varChanges || {}).forEach(([k, v]) => { if (v !== null) extracted[k] = v; });
+            applyVarChanges(test.varChanges, extracted);
             test.tests.forEach(t => assertionResults.push({ type: 'script', passed: t.passed, message: t.passed ? t.name : `${t.name}: ${t.error}` }));
             if (test.error) assertionResults.push({ type: 'script', passed: false, message: `Test script error: ${test.error}` });
         }
@@ -744,7 +857,9 @@ window.ChainService = {
             statusText: response.statusText,
             headers: response.headers,
             data: response.data,
+            text: response.text,
             extracted,
+            unset: [...unset].filter(k => !(k in extracted)),
             assertions: assertionResults,
             logs
         };
@@ -820,6 +935,7 @@ window.ChainService = {
             if (stepResult.extracted) {
                 Object.assign(runtimeContext, stepResult.extracted);
             }
+            (stepResult.unset || []).forEach(k => delete runtimeContext[k]);
 
             results.push({
                 stepId: step.id,

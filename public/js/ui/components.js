@@ -1,9 +1,22 @@
 window.Toast = {
     container: null,
-    init() { if (!this.container) { this.container = document.createElement('div'); this.container.className = 'toast-container'; document.body.appendChild(this.container); } },
+    // The logo's head and neck. Its eye shows how it went: open, or crossed out for a problem
+    bird: (type) => `<svg class="toast-bird" viewBox="0 0 46 400" aria-hidden="true"><path d="M8 400C2 70 13 50 12 38C11 30 3 26 3 16C3 6 11 0 21 0C32 0 40 7 41 17L33 34C30 44 34 60 34 400H8Z" fill="#fff"/>${type === 'error'
+        ? '<path d="M17 5l6 6M23 5l-6 6" stroke="#12355b" stroke-width="2.6" stroke-linecap="round"/>'
+        : '<circle cx="20" cy="8" r="3" fill="#12355b"/>'}</svg>`,
+    init() {
+        if (this.container) return;
+        this.container = document.createElement('div');
+        this.container.className = 'toast-container';
+        this.container.setAttribute('role', 'status');
+        document.body.appendChild(this.container);
+    },
     show(message, type = 'success') {
         this.init();
-        const toast = document.createElement('div'); toast.className = `toast ${type}`; toast.textContent = message;
+        const toast = document.createElement('div');
+        toast.className = `toast ${type}`;
+        toast.innerHTML = `${this.bird(type)}<div class="toast-bill"><div class="toast-pouch"></div></div>`;
+        toast.querySelector('.toast-pouch').textContent = message;
         this.container.appendChild(toast);
         setTimeout(() => { toast.classList.add('fade-out'); setTimeout(() => toast.remove(), 300); }, 3000);
     }
@@ -11,13 +24,13 @@ window.Toast = {
 
 window.Dialog = {
     createOverlay() {
-        const overlay = document.createElement('div'); overlay.className = 'custom-dialog-overlay'; document.body.appendChild(overlay); return overlay;
+        const overlay = document.createElement('div'); overlay.className = 'custom-dialog-overlay'; overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-labelledby', 'dialog-title'); document.body.appendChild(overlay); return overlay;
     },
     // options: { detail, confirmText, danger } (destructive red button by default)
     confirm(message, { detail = '', confirmText = 'Proceed', danger = true } = {}) {
         return new Promise((resolve) => {
             const overlay = this.createOverlay();
-            overlay.innerHTML = `<div class="custom-dialog"><h3>${DOM.escapeHTML(message)}</h3>${detail ? `<p class="dialog-detail">${DOM.escapeHTML(detail)}</p>` : ''}<div class="dialog-actions"><button class="dialog-btn dialog-cancel">Cancel</button><button class="dialog-btn dialog-confirm${danger ? ' is-danger' : ''}">${DOM.escapeHTML(confirmText)}</button></div></div>`;
+            overlay.innerHTML = `<div class="custom-dialog"><h2 id="dialog-title">${DOM.escapeHTML(message)}</h2>${detail ? `<p class="dialog-detail">${DOM.escapeHTML(detail)}</p>` : ''}<div class="dialog-actions"><button class="dialog-btn dialog-cancel">Cancel</button><button class="dialog-btn dialog-confirm${danger ? ' is-danger' : ''}">${DOM.escapeHTML(confirmText)}</button></div></div>`;
             const close = (val) => { overlay.remove(); resolve(val); };
             overlay.querySelector('.dialog-cancel').onclick = () => close(false);
             overlay.addEventListener('click', (e) => { if(e.target === overlay) close(false); });
@@ -31,7 +44,7 @@ window.Dialog = {
             const listId = suggestions.length ? `prompt-suggest-${Date.now()}` : '';
             overlay.innerHTML = `
                 <div class="custom-dialog">
-                    <h3>${DOM.escapeHTML(title)}</h3>
+                    <h2 id="dialog-title">${DOM.escapeHTML(title)}</h2>
                     <input type="text" id="dialog-prompt-input" value="${DOM.escapeHTML(defaultValue)}" placeholder="${DOM.escapeHTML(placeholder)}" autocomplete="off" ${listId ? `list="${listId}"` : ''} />
                     ${listId ? `<datalist id="${listId}">${suggestions.map(v => `<option value="${DOM.escapeHTML(v)}"></option>`).join('')}</datalist>` : ''}
                     <div class="dialog-actions">
@@ -66,15 +79,15 @@ window.Dialog = {
             const folderChips = existingFolders.map(f => `<span class="folder-chip">${DOM.escapeHTML(f)}</span>`).join('');
             overlay.innerHTML = `
                 <div class="custom-dialog">
-                    <h3>${isUpdate ? 'Save Request' : 'Save as New Request'}</h3>
-                    <label style="font-size:12px; color:#8c90a4;">Collection / Folder</label>
+                    <h2 id="dialog-title">${isUpdate ? 'Save Request' : 'Save as New Request'}</h2>
+                    <label style="font-size:12px; color:var(--text-muted);">Collection / Folder</label>
                     <input type="text" id="dialog-folder" placeholder="e.g., Stripe API" value="${DOM.escapeHTML(defaultFolder)}" autocomplete="off" />
                     <div class="folder-chips">${folderChips}</div>
-                    <label style="font-size:12px; color:#8c90a4;">Request Name</label>
+                    <label style="font-size:12px; color:var(--text-muted);">Request Name</label>
                     <input type="text" id="dialog-name" placeholder="e.g., Get User Data" value="${DOM.escapeHTML(defaultName)}" autocomplete="off" style="margin-bottom:5px;" />
                     <div class="dialog-actions" style="margin-top:20px; flex-wrap:wrap; gap:10px; justify-content:flex-end;">
                         <button class="dialog-btn dialog-cancel">Cancel</button>
-                        ${isUpdate ? `<button class="dialog-btn dialog-update" style="background:#007acc; color:#fff;">Update Current</button>` : ''}
+                        ${isUpdate ? `<button class="dialog-btn dialog-update" style="background:var(--surface-2); border-color:var(--accent); color:var(--accent);">Update Current</button>` : ''}
                         <button class="dialog-btn dialog-confirm">Save ${isUpdate ? 'as New' : ''}</button>
                     </div>
                 </div>`;
@@ -116,8 +129,8 @@ window.Exporter = {
         let mimeType = format === 'json' ? 'application/json' : (format === 'xml' ? 'application/xml' : (format === 'csv' ? 'text/csv' : 'text/plain'));
         const blob = new Blob([textContent], { type: mimeType });
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = url; a.download = customFilename || `export_${Date.now()}.${format === 'auto' ? 'txt' : format}`;
-        a.click(); URL.revokeObjectURL(url); Toast.show("Export successful!", "success");
+        const a = document.createElement('a'); a.href = url; a.download = customFilename || `export_${Date.now()}.${format === 'auto' || format === 'text' ? 'txt' : format}`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); Toast.show("Export successful!", "success");
     },
     // Pick a file and get its text: pickFile('.json,.yaml', (text, file) => …)
     pickFile(accept, callback) {
@@ -151,205 +164,153 @@ window.Exporter = {
 };
 
 window.Snippets = {
-    generate(state) {
-        let targetUrl = state.url || '';
-        const params = { ...(state.params || {}) };
-        const headers = { ...(state.headers || {}) };
+    // What the request sends, independent of language. Mirrors ApiService.execute, but leaves {{variables}} readable.
+    describe(state) {
         const method = state.method || 'GET';
-
-        // Auth handling in snippets
+        const headers = { ...(state.headers || {}) };
+        const query = ApiService.pairs(state.rawParams, state.params);
+        let basic = null;
         if (state.authType === 'bearer' && state.authToken) {
             const prefix = state.authPrefix ? state.authPrefix.trim() : 'Bearer';
-            headers['Authorization'] = `${prefix} ${state.authToken.trim()}`;
+            ApiService.setHeader(headers, 'Authorization', `${prefix} ${state.authToken.trim()}`.trim());
         } else if (state.authType === 'basic' && (state.authUser || state.authPass)) {
-            headers['Authorization'] = 'Basic ' + encodeBasicAuth(state.authUser || '', state.authPass || '');
+            basic = { user: state.authUser || '', pass: state.authPass || '' };
         } else if (state.authType === 'apikey' && state.apiKeyName) {
-            const keyName = state.apiKeyName.trim();
-            const keyVal = state.apiKeyValue || '';
-            if (state.apiKeyAddTo === 'query') {
-                params[keyName] = keyVal;
-            } else {
-                headers[keyName] = keyVal;
-            }
+            if (state.apiKeyAddTo === 'query') query.push([state.apiKeyName.trim(), state.apiKeyValue || '']);
+            else ApiService.setHeader(headers, state.apiKeyName.trim(), state.apiKeyValue || '');
         }
 
-        const paramsStr = new URLSearchParams(params).toString();
-        if (paramsStr) targetUrl += (targetUrl.includes('?') ? '&' : '?') + paramsStr;
+        let url = (state.url || '').trim();
+        if (url && !/^([a-z][a-z0-9+.-]*:\/\/|\{\{)/i.test(url)) url = `http://${url}`;
+        url = ApiService.appendQuery(url, ApiService.encodePairs(query, { keepVars: true }));
 
+        let body = null; // { type: 'raw' | 'form' | 'file', … }
+        const format = method === 'GET' || method === 'HEAD' ? 'none' : (state.bodyFormat || 'none');
+        if (format === 'form-data') {
+            const fields = (state.rawFormData || []).filter(f => f.enabled !== false && f.key)
+                .map(f => ({ key: f.key, isFile: f.type === 'file', value: f.type === 'file' ? (f.filename || 'file.bin') : (f.value || '') }));
+            body = { type: 'form', fields };
+            // The boundary in this header is only known when the request is built
+            Object.keys(headers).filter(k => k.toLowerCase() === 'content-type').forEach(k => delete headers[k]);
+        } else if (format === 'binary') {
+            body = { type: 'file', name: state.binaryFile?.name || 'file.bin' };
+            if (!ApiService.hasHeader(headers, 'Content-Type')) headers['Content-Type'] = state.binaryFile?.type || 'application/octet-stream';
+        } else if (format !== 'none') {
+            const text = format === 'urlencoded' ? ApiService.encodePairs(ApiService.pairs(state.rawUrlencoded), { keepVars: true }) : (state.body || '');
+            if (text) {
+                body = { type: 'raw', text };
+                if (!ApiService.hasHeader(headers, 'Content-Type')) headers['Content-Type'] = ApiService.CONTENT_TYPES[format] || 'text/plain';
+            }
+        }
+        return { method, url, headers, basic, body, follow: state.followRedirects !== false, timeoutSec: Number(state.timeoutSec) || 0 };
+    },
+
+    generate(state) {
+        const req = this.describe(state);
+        const { method, url, headers, basic, body } = req;
         const hasHeaders = Object.keys(headers).length > 0;
-        const isNotGet = method !== 'GET' && method !== 'HEAD';
-        const bodyFormat = state.bodyFormat || 'json';
+        const q = (v) => JSON.stringify(String(v)); // a valid string literal in JavaScript, Python and Go
+        const sh = (v) => `'${String(v).replace(/'/g, "'\\''")}'`; // nothing is special inside '…' in a shell
+        const indent = (text, by) => text.replace(/\n/g, `\n${by}`);
 
-        const generators = {
+        return {
             curl: () => {
-                // Match the proxy's behaviour: it follows redirects unless turned off in request settings
-                let code = `curl${state.followRedirects !== false ? ' -L' : ''}${Number(state.timeoutSec) > 0 ? ` --max-time ${Number(state.timeoutSec)}` : ''} -X ${method} "${targetUrl}"`;
-                Object.entries(headers).forEach(([k, v]) => {
-                    code += ` \\\n  -H "${k}: ${String(v).replace(/"/g, '\\"')}"`;
-                });
-
-                if (isNotGet) {
-                    if (bodyFormat === 'form-data') {
-                        (state.rawFormData || []).filter(f => f.enabled !== false && f.key).forEach(f => {
-                            if (f.type === 'file') {
-                                code += ` \\\n  -F "${f.key}=@${f.filename || 'file.bin'}"`;
-                            } else {
-                                code += ` \\\n  -F "${f.key}=${String(f.value || '').replace(/"/g, '\\"')}"`;
-                            }
-                        });
-                    } else if (bodyFormat === 'urlencoded') {
-                        const searchParams = new URLSearchParams();
-                        (state.rawUrlencoded || []).filter(p => p.enabled !== false && p.key).forEach(p => {
-                            searchParams.append(p.key, p.value || '');
-                        });
-                        code += ` \\\n  -H "Content-Type: application/x-www-form-urlencoded"`;
-                        code += ` \\\n  --data "${searchParams.toString()}"`;
-                    } else if (bodyFormat === 'binary') {
-                        code += ` \\\n  --data-binary "@${(state.binaryFile && state.binaryFile.name) || 'binary.dat'}"`;
-                    } else if (state.body) {
-                        code += ` \\\n  -d '${state.body.replace(/'/g, "'\\''")}'`;
-                    }
-                }
-                return code;
+                const lines = [`curl${req.follow ? ' -L' : ''}${/[[\]{}]/.test(url) ? ' -g' : ''}${req.timeoutSec > 0 ? ` --max-time ${req.timeoutSec}` : ''}${
+                    method === 'HEAD' ? ' -I' : (method === 'GET' ? '' : ` -X ${method}`)} ${sh(url)}`];
+                if (basic) lines.push(`-u ${sh(`${basic.user}:${basic.pass}`)}`);
+                // curl needs "Name;" for a header with an empty value
+                Object.entries(headers).forEach(([k, v]) => lines.push(`-H ${sh(v === '' ? `${k};` : `${k}: ${v}`)}`));
+                if (body?.type === 'raw') lines.push(`--data-raw ${sh(body.text)}`);
+                if (body?.type === 'file') lines.push(`--data-binary ${sh(`@${body.name}`)}`);
+                if (body?.type === 'form') body.fields.forEach(f => lines.push(f.isFile ? `-F ${sh(`${f.key}=@"${f.value.replace(/["\\]/g, '\\$&')}"`)}` : `--form-string ${sh(`${f.key}=${f.value}`)}`));
+                return lines.join(' \\\n  ');
             },
             fetch: () => {
-                let code = ``;
-                if (isNotGet && bodyFormat === 'form-data') {
-                    code += `const formData = new FormData();\n`;
-                    (state.rawFormData || []).filter(f => f.enabled !== false && f.key).forEach(f => {
-                        if (f.type === 'file') {
-                            code += `formData.append("${f.key}", fileInput.files[0], "${f.filename || 'file.bin'}");\n`;
-                        } else {
-                            code += `formData.append("${f.key}", ${JSON.stringify(f.value || '')});\n`;
-                        }
-                    });
-                    code += `\n`;
-                } else if (isNotGet && bodyFormat === 'urlencoded') {
-                    code += `const formParams = new URLSearchParams();\n`;
-                    (state.rawUrlencoded || []).filter(p => p.enabled !== false && p.key).forEach(p => {
-                        code += `formParams.append("${p.key}", ${JSON.stringify(p.value || '')});\n`;
-                    });
-                    code += `\n`;
+                let code = '';
+                const options = [`method: ${q(method)}`];
+                const shown = Object.entries(headers).map(([k, v]) => `${q(k)}: ${q(v)}`);
+                if (basic) shown.unshift(`"Authorization": "Basic " + btoa(${q(`${basic.user}:${basic.pass}`)})`);
+                if (shown.length) options.push(`headers: {\n    ${shown.join(',\n    ')}\n  }`);
+                if (body?.type === 'raw') options.push(`body: ${q(body.text)}`);
+                if (body?.type === 'file') options.push(`body: fileInput.files[0] // ${body.name.replace(/\s/g, ' ')}`);
+                if (body?.type === 'form') {
+                    code += 'const formData = new FormData();\n';
+                    body.fields.forEach(f => { code += f.isFile ? `formData.append(${q(f.key)}, fileInput.files[0], ${q(f.value)});\n` : `formData.append(${q(f.key)}, ${q(f.value)});\n`; });
+                    code += '\n';
+                    options.push('body: formData');
                 }
-
-                code += `fetch("${targetUrl}", {\n  method: "${method}"`;
-                if (hasHeaders) {
-                    code += `,\n  headers: ${JSON.stringify(headers, null, 4).replace(/\n/g, '\n  ')}`;
-                }
-                if (isNotGet) {
-                    if (bodyFormat === 'form-data') {
-                        code += `,\n  body: formData`;
-                    } else if (bodyFormat === 'urlencoded') {
-                        code += `,\n  body: formParams`;
-                    } else if (bodyFormat === 'binary') {
-                        code += `,\n  body: fileBlob`;
-                    } else if (state.body) {
-                        code += `,\n  body: ${JSON.stringify(state.body)}`;
-                    }
-                }
-                code += `\n})\n  .then(res => res.json())\n  .then(data => console.log(data))\n  .catch(err => console.error(err));`;
-                return code;
+                if (!req.follow) options.splice(1, 0, 'redirect: "manual"');
+                return `${code}fetch(${q(url)}, {\n  ${options.join(',\n  ')}\n})\n  .then(res => res.text())\n  .then(data => console.log(data))\n  .catch(err => console.error(err));`;
             },
             axios: () => {
-                let code = `const axios = require('axios');\n\n`;
-                code += `const config = {\n`;
-                code += `  method: '${method.toLowerCase()}',\n`;
-                code += `  url: '${targetUrl}'`;
-                if (hasHeaders) {
-                    code += `,\n  headers: ${JSON.stringify(headers, null, 2).replace(/\n/g, '\n  ')}`;
+                let code = "const axios = require('axios');\n";
+                const options = [`method: ${q(method.toLowerCase())}`, `url: ${q(url)}`];
+                if (!req.follow) options.push('maxRedirects: 0');
+                if (basic) options.push(`auth: { username: ${q(basic.user)}, password: ${q(basic.pass)} }`);
+                if (hasHeaders) options.push(`headers: ${indent(JSON.stringify(headers, null, 2), '  ')}`);
+                if (body?.type === 'raw') options.push(`data: ${q(body.text)}`);
+                if (body?.type === 'file') {
+                    code += "const fs = require('fs');\n";
+                    options.push(`data: fs.createReadStream(${q(body.name)})`);
                 }
-                if (isNotGet) {
-                    if (bodyFormat === 'form-data') {
-                        code += `,\n  data: formData // instance of require('form-data')`;
-                    } else if (bodyFormat === 'urlencoded') {
-                        const searchParams = new URLSearchParams();
-                        (state.rawUrlencoded || []).filter(p => p.enabled !== false && p.key).forEach(p => {
-                            searchParams.append(p.key, p.value || '');
-                        });
-                        code += `,\n  data: "${searchParams.toString()}"`;
-                    } else if (bodyFormat === 'binary') {
-                        code += `,\n  data: fs.createReadStream("${(state.binaryFile && state.binaryFile.name) || 'binary.dat'}")`;
-                    } else if (state.body) {
-                        try {
-                            const parsed = JSON.parse(state.body);
-                            code += `,\n  data: ${JSON.stringify(parsed, null, 2).replace(/\n/g, '\n  ')}`;
-                        } catch (e) {
-                            code += `,\n  data: ${JSON.stringify(state.body)}`;
-                        }
-                    }
+                if (body?.type === 'form') {
+                    if (body.fields.some(f => f.isFile)) code += "const fs = require('fs');\n";
+                    code += "const FormData = require('form-data');\n\nconst formData = new FormData();\n";
+                    body.fields.forEach(f => { code += `formData.append(${q(f.key)}, ${f.isFile ? `fs.createReadStream(${q(f.value)})` : q(f.value)});\n`; });
+                    options.push('data: formData');
                 }
-                code += `\n};\n\naxios(config)\n  .then(response => {\n    console.log(response.data);\n  })\n  .catch(error => {\n    console.error(error);\n  });`;
-                return code;
+                return `${code}\naxios({\n  ${options.join(',\n  ')}\n})\n  .then(response => console.log(response.data))\n  .catch(error => console.error(error));`;
             },
             python: () => {
-                let code = `import requests\n`;
-                code += `\nurl = "${targetUrl}"\n`;
-                code += `headers = ${hasHeaders ? JSON.stringify(headers, null, 4) : '{}'}\n`;
-                
-                if (isNotGet) {
-                    if (bodyFormat === 'form-data') {
-                        code += `files = [\n`;
-                        (state.rawFormData || []).filter(f => f.enabled !== false && f.key).forEach(f => {
-                            if (f.type === 'file') {
-                                code += `    ('${f.key}', ('${f.filename || 'file.bin'}', open('path/to/file', 'rb'))),\n`;
-                            } else {
-                                code += `    ('${f.key}', (None, ${JSON.stringify(f.value || '')})),\n`;
-                            }
-                        });
-                        code += `]\n`;
-                        code += `\nresponse = requests.request("${method}", url, headers=headers, files=files)\n`;
-                    } else if (bodyFormat === 'urlencoded') {
-                        const urlData = {};
-                        (state.rawUrlencoded || []).filter(p => p.enabled !== false && p.key).forEach(p => {
-                            urlData[p.key] = p.value || '';
-                        });
-                        code += `payload = ${JSON.stringify(urlData, null, 4)}\n\n`;
-                        code += `response = requests.request("${method}", url, headers=headers, data=payload)\n`;
-                    } else if (bodyFormat === 'binary') {
-                        code += `with open("${(state.binaryFile && state.binaryFile.name) || 'file.bin'}", "rb") as f:\n`;
-                        code += `    response = requests.request("${method}", url, headers=headers, data=f)\n`;
-                    } else if (state.body) {
-                        let parsed = null;
-                        try { parsed = JSON.parse(state.body); } catch(e) {}
-                        if (parsed) {
-                            code += `payload = ${JSON.stringify(parsed, null, 4)}\n\n`;
-                            code += `response = requests.request("${method}", url, headers=headers, json=payload)\n`;
-                        } else {
-                            code += `payload = ${JSON.stringify(state.body)}\n\n`;
-                            code += `response = requests.request("${method}", url, headers=headers, data=payload)\n`;
-                        }
-                    } else {
-                        code += `\nresponse = requests.request("${method}", url, headers=headers)\n`;
-                    }
-                } else {
-                    code += `\nresponse = requests.request("${method}", url, headers=headers)\n`;
+                const args = [q(method), 'url'];
+                let code = `import requests\n\nurl = ${q(url)}\n`;
+                if (hasHeaders) { code += `headers = ${JSON.stringify(headers, null, 4)}\n`; args.push('headers=headers'); }
+                if (basic) args.push(`auth=(${q(basic.user)}, ${q(basic.pass)})`);
+                if (body?.type === 'raw') { code += `payload = ${q(body.text)}\n`; args.push('data=payload.encode("utf-8")'); }
+                if (body?.type === 'file') { code += `payload = open(${q(body.name)}, "rb")\n`; args.push('data=payload'); }
+                if (body?.type === 'form') {
+                    code += `files = [\n${body.fields.map(f => `    (${q(f.key)}, ${f.isFile ? `(${q(f.value)}, open(${q(f.value)}, "rb"))` : `(None, ${q(f.value)})`}),\n`).join('')}]\n`;
+                    args.push('files=files');
                 }
-                code += `\nprint("Status:", response.status_code)\nprint(response.text)`;
-                return code;
+                if (!req.follow) args.push('allow_redirects=False');
+                else if (method === 'HEAD') args.push('allow_redirects=True');
+                if (req.timeoutSec > 0) args.push(`timeout=${req.timeoutSec}`);
+                return `${code}\nresponse = requests.request(${args.join(', ')})\n\nprint("Status:", response.status_code)\nprint(response.text)`;
             },
             go: () => {
-                let code = `package main\n\nimport (\n\t"fmt"\n\t"io"\n\t"net/http"`;
-                if (isNotGet && state.body) code += `\n\t"strings"`;
-                code += `\n)\n\nfunc main() {\n`;
-                code += `\turl := "${targetUrl}"\n`;
-                if (isNotGet && state.body) {
-                    code += `\tpayload := strings.NewReader(${JSON.stringify(state.body)})\n`;
-                    code += `\treq, err := http.NewRequest("${method}", url, payload)\n`;
-                } else {
-                    code += `\treq, err := http.NewRequest("${method}", url, nil)\n`;
+                const imports = new Set(['fmt', 'io', 'net/http']);
+                const check = '\tif err != nil {\n\t\tpanic(err)\n\t}\n';
+                let setup = '';
+                let reader = 'nil';
+                if (body?.type === 'raw') { imports.add('strings'); reader = `strings.NewReader(${q(body.text)})`; }
+                if (body?.type === 'file') {
+                    imports.add('os');
+                    setup = `\tpayload, err := os.Open(${q(body.name)})\n${check}\tdefer payload.Close()\n\n`;
+                    reader = 'payload';
                 }
-                code += `\tif err != nil {\n\t\tpanic(err)\n\t}\n\n`;
-                Object.entries(headers).forEach(([k, v]) => {
-                    code += `\treq.Header.Add("${k}", "${String(v).replace(/"/g, '\\"')}")\n`;
-                });
-                code += `\n\tres, err := http.DefaultClient.Do(req)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\tdefer res.Body.Close()\n\n`;
-                code += `\tbody, err := io.ReadAll(res.Body)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\n`;
-                code += `\tfmt.Println(res.Status)\n\tfmt.Println(string(body))\n}`;
+                if (body?.type === 'form') {
+                    imports.add('bytes').add('mime/multipart');
+                    setup = '\tpayload := &bytes.Buffer{}\n\tform := multipart.NewWriter(payload)\n';
+                    body.fields.forEach((f, i) => {
+                        if (!f.isFile) { setup += `\tform.WriteField(${q(f.key)}, ${q(f.value)})\n`; return; }
+                        imports.add('os');
+                        setup += `\tfile${i}, err := os.Open(${q(f.value)})\n${check}\tdefer file${i}.Close()\n\tpart${i}, err := form.CreateFormFile(${q(f.key)}, ${q(f.value)})\n${check}\tio.Copy(part${i}, file${i})\n`;
+                    });
+                    setup += '\tform.Close()\n\n';
+                    reader = 'payload';
+                }
+                let code = `package main\n\nimport (\n${[...imports].sort().map(i => `\t"${i}"\n`).join('')})\n\nfunc main() {\n${setup}`;
+                code += `\treq, err := http.NewRequest(${q(method)}, ${q(url)}, ${reader})\n${check}`;
+                Object.entries(headers).forEach(([k, v]) => { code += `\treq.Header.Set(${q(k)}, ${q(v)})\n`; });
+                if (body?.type === 'form') code += '\treq.Header.Set("Content-Type", form.FormDataContentType())\n';
+                if (basic) code += `\treq.SetBasicAuth(${q(basic.user)}, ${q(basic.pass)})\n`;
+                code += '\n';
+                if (req.follow) code += '\tclient := http.DefaultClient\n';
+                else code += '\tclient := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}\n';
+                code += `\tres, err := client.Do(req)\n${check}\tdefer res.Body.Close()\n\n\tbody, err := io.ReadAll(res.Body)\n${check}\n\tfmt.Println(res.Status)\n\tfmt.Println(string(body))\n}`;
                 return code;
             }
         };
-
-        return generators;
     },
 
     show(state) {
@@ -359,7 +320,7 @@ window.Snippets = {
         overlay.innerHTML = `
             <div class="custom-dialog snippet-dialog">
                 <div class="snippet-head">
-                    <h3>Code snippet</h3>
+                    <h2 id="dialog-title">Code snippet</h2>
                     <select id="snippet-lang" class="snippet-lang" aria-label="Language">
                         ${Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
                     </select>
@@ -448,8 +409,16 @@ window.DOM = {
         });
     },
     setDropdown(id, value) {
-        const item = document.getElementById(id).querySelector(`.dropdown-item[data-value="${value}"]`);
-        if (item) item.click();
+        const dropdown = document.getElementById(id);
+        const item = [...dropdown.querySelectorAll('.dropdown-item')].find(el => el.dataset.value === value);
+        if (item) return item.click();
+        if (id !== 'method-dropdown') return;
+        // A method that isn't in the list (e.g. PURGE from a cURL command): show it, don't keep the previous one
+        const selected = dropdown.querySelector('.dropdown-selected');
+        selected.dataset.value = value;
+        selected.textContent = value;
+        selected.className = 'dropdown-selected';
+        dropdown.dispatchEvent(new CustomEvent('change', { detail: { value } }));
     },
     addRow(containerId, keyPlaceholder, valPlaceholder, initialKey = '', initialVal = '', enabled = true, showToggle = false) {
         const row = document.createElement('div');
@@ -459,7 +428,7 @@ window.DOM = {
         if (showToggle) {
             toggleHtml = `
                 <label class="row-toggle-wrap" title="${enabled ? 'Disable parameter' : 'Enable parameter'}">
-                    <input type="checkbox" class="row-toggle" ${enabled ? 'checked' : ''} />
+                    <input type="checkbox" class="row-toggle" aria-label="Use this row" ${enabled ? 'checked' : ''} />
                 </label>
             `;
         }
@@ -532,7 +501,7 @@ window.DOM = {
 
         row.innerHTML = `
             <label class="row-toggle-wrap" title="${enabled ? 'Disable field' : 'Enable field'}">
-                <input type="checkbox" class="row-toggle" ${enabled ? 'checked' : ''} />
+                <input type="checkbox" class="row-toggle" aria-label="Use this row" ${enabled ? 'checked' : ''} />
             </label>
             <input type="text" class="h-key fd-key" placeholder="Field Name" value="${DOM.escapeHTML(initialKey)}" />
             <select class="fd-type-select" aria-label="Field type">
@@ -802,8 +771,9 @@ window.JsonTree = {
             const row = document.createElement('div');
             row.className = 'jt-row';
             this.keyLabel(key, row);
-            const type = value === null ? 'null' : typeof value;
-            row.appendChild(this.span(`jt-${type}`, type === 'string' ? JSON.stringify(value) : String(value)));
+            const isBig = typeof value === 'string' && value.startsWith(JsonText.BIG); // a number too large for JavaScript
+            const type = value === null ? 'null' : (isBig ? 'number' : typeof value);
+            row.appendChild(this.span(`jt-${type}`, isBig ? value.slice(1) : (type === 'string' ? JSON.stringify(value) : String(value))));
             return row;
         }
         const isArray = Array.isArray(value);

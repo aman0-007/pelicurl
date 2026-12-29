@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -22,6 +23,28 @@ const target = http.createServer((req, res) => {
         case '/slow':
             req.on('close', () => { slowRequestClosed = true; });
             return; // never responds
+        case '/big':
+            res.writeHead(200, { 'content-type': 'application/json' });
+            return res.end('{"id": 12345678901234567890}');
+        case '/null':
+            res.writeHead(200, { 'content-type': 'application/json' });
+            return res.end('null');
+        case '/latin1':
+            res.writeHead(200, { 'content-type': 'text/plain; charset=iso-8859-1' });
+            return res.end(Buffer.from('café', 'latin1'));
+        case '/font':
+            res.writeHead(200, { 'content-type': 'font/woff2' });
+            return res.end(Buffer.from([0, 255, 1]));
+        case '/echo': {
+            const chunks = [];
+            req.on('data', c => chunks.push(c));
+            return req.on('end', () => {
+                const body = JSON.stringify({ headers: req.headers, body: Buffer.concat(chunks).toString() });
+                const gzip = /gzip/.test(req.headers['accept-encoding'] || '');
+                res.writeHead(200, { 'content-type': 'application/json', ...(gzip && { 'content-encoding': 'gzip' }) });
+                res.end(gzip ? zlib.gzipSync(body) : body);
+            });
+        }
         default:
             res.writeHead(404);
             res.end();
@@ -114,6 +137,64 @@ test('rejects invalid and non-http URLs', async () => {
     assert.equal((await proxy({})).status, 400);
 });
 
+test('keeps the exact JSON text, so large numbers are not rounded', async () => {
+    const body = await (await proxy({ targetUrl: `${targetBase}/big` })).json();
+    assert.equal(body.text, '{"id": 12345678901234567890}');
+    assert.equal(body.sizeBytes, 28);
+});
+
+test('a JSON null is not an empty body', async () => {
+    assert.equal((await (await proxy({ targetUrl: `${targetBase}/null` })).json()).data, 'null');
+});
+
+test('reads the charset, and recognises binary types', async () => {
+    assert.equal((await (await proxy({ targetUrl: `${targetBase}/latin1` })).json()).data, 'café');
+    const font = (await (await proxy({ targetUrl: `${targetBase}/font` })).json()).data;
+    assert.equal(font._isBinary, true);
+    assert.equal(font.dataUri, 'data:font/woff2;base64,AP8B');
+});
+
+test('copes with headers copied from other tools', async () => {
+    const headers = { 'Content-Length': '999', 'Transfer-Encoding': 'chunked', Expect: '100-continue', 'Accept-Encoding': 'gzip, deflate, br, zstd', 'X-Mine': '1' };
+    const { data } = await (await proxy({ targetUrl: `${targetBase}/echo`, method: 'POST', body: 'abc', headers })).json();
+    assert.equal(data.body, 'abc');
+    assert.equal(data.headers['x-mine'], '1');
+    assert.equal(data.headers['accept-encoding'], 'gzip, deflate, br');
+});
+
+test('a login in the URL becomes an Authorization header', async () => {
+    const targetUrl = `${targetBase}/echo`.replace('http://', 'http://me:p%40ss@');
+    const { data } = await (await proxy({ targetUrl })).json();
+    assert.equal(data.headers.authorization, `Basic ${btoa('me:p@ss')}`);
+    const own = await (await proxy({ targetUrl, headers: { Authorization: 'Bearer t' } })).json();
+    assert.equal(own.data.headers.authorization, 'Bearer t');
+});
+
+test('header values can be in any language, and broken headers are explained', async () => {
+    const { data } = await (await proxy({ targetUrl: `${targetBase}/echo`, headers: { 'X-City': '東京', Connection: 'Upgrade' } })).json();
+    assert.equal(Buffer.from(data.headers['x-city'], 'latin1').toString(), '東京');
+    const bad = await proxy({ targetUrl: `${targetBase}/echo`, headers: { 'X A': '1' } });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).details, /"X A"/);
+});
+
+test('an unknown API address answers in JSON', async () => {
+    const res = await fetch(`${proxyBase}/api/nothing`);
+    assert.equal(res.status, 404);
+    assert.equal((await res.json()).error, 'Not found');
+});
+
+test('sends an empty file as a file', async () => {
+    const payload = { targetUrl: `${targetBase}/echo`, method: 'POST', isMultipart: true, multipartFields: [{ key: 'f', type: 'file', value: '', filename: 'empty.txt' }] };
+    assert.match((await (await proxy(payload)).json()).data.body, /filename="empty.txt"/);
+});
+
+test('answers a broken request in JSON', async () => {
+    const res = await fetch(`${proxyBase}/api/proxy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, 'Bad request');
+});
+
 // --- Request guard ------------------------------------------------------------
 test('blocks cross-origin requests', async () => {
     const res = await proxy({ targetUrl: `${targetBase}/json` }, { headers: { origin: 'https://evil.example' } });
@@ -154,8 +235,19 @@ test('requires the token when PROXY_TOKEN is set', async () => {
     assert.equal((await proxy(payload, { base: tokenProxyBase, headers: { 'x-proxy-token': 's3cret' } })).status, 200);
 });
 
+test('the guard cannot be avoided by writing the path differently', async () => {
+    const options = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ targetUrl: `${targetBase}/json` }) };
+    for (const path of ['/API/proxy', '/Api/Proxy', '/api/proxy/']) {
+        assert.equal((await fetch(tokenProxyBase + path, options)).status, 401, path);
+    }
+});
+
+test('no other page may frame the app', async () => {
+    assert.equal((await fetch(`${proxyBase}/`)).headers.get('x-frame-options'), 'DENY');
+});
+
 test('serves the UI without a token', async () => {
     const res = await fetch(`${tokenProxyBase}/`);
     assert.equal(res.status, 200);
-    assert.match(await res.text(), /API Client Pro/);
+    assert.match(await res.text(), /Pelicurl/);
 });

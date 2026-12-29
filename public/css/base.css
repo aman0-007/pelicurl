@@ -1,18 +1,33 @@
 :root {
-    --bg: #121318;
-    --surface: #1a1b22;
-    --surface-2: #20222b;
-    --input-bg: #15161c;
-    --border: #2b2d38;
-    --border-strong: #3a3d4c;
-    --text: #e6e7eb;
-    --text-muted: #8c90a4;
-    --text-dim: #646a7f;
-    --accent: #ff6c37;
-    --accent-hover: #ff8152;
-    --danger: #e5484d;
-    --ok: #4caf50;
-    --radius: 6px;
+    /* The logo's own colours */
+    --navy: #12355b;
+    --amber: #ffb224; /* the pouch: things you press */
+    --coral: #ff7a3d; /* the bill: top edges and what is active */
+
+    --bg: #0a1a2c;
+    --surface: #10273f;
+    --surface-2: #183755;
+    --input-bg: #0c2036;
+    --border: #1f4061;
+    --border-strong: #35597e;
+    --text: #edf4fb;
+    --text-muted: #a4bad1;
+    --text-dim: #7f9ab6;
+    --accent: var(--amber);
+    --accent-hover: #ffc454;
+    --on-accent: #0c2743;
+    --danger: #ff6b6b;
+    --danger-fill: #c43238;
+    --ok: #4cc987;
+
+    /* Code */
+    --code: #d6e6f6;
+    --code-key: #8ccbff;
+    --code-string: #ffd48a;
+    --code-number: #ff9f73;
+    --code-word: #c9b1ff;
+
+    --radius: 8px;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -27,8 +42,8 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); b
 /* Scrollbars */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #2e303d; border-radius: 10px; }
-::-webkit-scrollbar-thumb:hover { background: #3e4152; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
 
 /* Header */
 .app-header {
@@ -37,13 +52,14 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); b
     justify-content: space-between;
     gap: 12px;
     padding: calc(8px + var(--safe-top)) calc(14px + var(--safe-right)) 8px calc(14px + var(--safe-left));
-    background: var(--surface);
+    background: var(--navy);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
 
-.app-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 700; color: #fff; letter-spacing: 0.2px; }
-.app-logo { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: rgba(255, 108, 55, 0.14); color: var(--accent); font-family: var(--mono); font-size: 12px; font-weight: 800; flex-shrink: 0; }
+.app-title { align-self: stretch; display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 700; color: #fff; letter-spacing: 0.2px; }
+/* The bar is the logo's tile: the pelican stands on its lower edge */
+.app-logo { display: block; width: 40px; height: 40px; flex-shrink: 0; align-self: flex-end; margin: -8px -2px -8px -6px; }
 .app-title-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .header-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
@@ -54,7 +70,7 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); b
     gap: 6px;
     background: transparent;
     border: 1px solid transparent;
-    color: var(--text-muted);
+    color: #c9d9ea;
     padding: 6px 10px;
     border-radius: var(--radius);
     font-size: 13px;
@@ -80,12 +96,12 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); b
 
 #env-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .env-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
-.env-pill[data-env="staging"] .env-dot { background: #ffb300; }
+.env-pill[data-env="staging"] .env-dot { background: var(--amber); }
 .env-pill[data-env="prod"] .env-dot { background: var(--danger); }
-.env-pill[data-env="test"] .env-dot, .env-pill[data-env="custom"] .env-dot { background: #64b5f6; }
+.env-pill[data-env="test"] .env-dot, .env-pill[data-env="custom"] .env-dot { background: var(--code-key); }
 
 @media (hover: hover) {
-    .nav-btn:hover { color: #fff; background: var(--surface-2); }
+    .nav-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
     .env-pill:hover { border-color: var(--accent); }
 }
 
@@ -101,7 +117,7 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-2); b
 .scroll-container > * { max-width: 1280px; margin-left: auto; margin-right: auto; }
 
 /* Utilities */
-pre { font-family: var(--mono); font-size: 13px; color: #a6e22e; white-space: pre-wrap; word-break: break-word; }
+pre { font-family: var(--mono); font-size: 13px; color: var(--code); white-space: pre-wrap; word-break: break-word; }
 .hidden { display: none !important; }
 .text-muted { color: var(--text-muted); font-size: 13px; }
 .text-xs { font-size: 11px; }
@@ -111,17 +127,17 @@ pre { font-family: var(--mono); font-size: 13px; color: #a6e22e; white-space: pr
 .meta-badges { display: flex; gap: 6px; flex-wrap: wrap; }
 .badge { padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 700; font-family: var(--mono); white-space: nowrap; }
 .badge-default { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
-.status-green { background: #1b5e20; color: #a5d6a7; }
-.status-amber { background: #5d4300; color: #ffd54f; }
-.status-red { background: #7f1d1d; color: #fca5a5; }
+.status-green { background: #11543c; color: #a8efc9; }
+.status-amber { background: #5a4210; color: #ffd98c; }
+.status-red { background: #6d2433; color: #ffc2c2; }
 
 /* HTTP method colors */
-.clr-get { color: #4caf50 !important; font-weight: 700; }
-.clr-post { color: #ffb300 !important; font-weight: 700; }
-.clr-put { color: #2196f3 !important; font-weight: 700; }
-.clr-patch { color: #ab47bc !important; font-weight: 700; }
-.clr-delete { color: #f44336 !important; font-weight: 700; }
-.clr-head, .clr-options { color: #26a69a !important; font-weight: 700; }
+.clr-get { color: #5fd598 !important; font-weight: 700; }
+.clr-post { color: #ffc454 !important; font-weight: 700; }
+.clr-put { color: #6db9ff !important; font-weight: 700; }
+.clr-patch { color: #d39bff !important; font-weight: 700; }
+.clr-delete { color: #ff8585 !important; font-weight: 700; }
+.clr-head, .clr-options { color: #4fd1c5 !important; font-weight: 700; }
 
 /* Phones: icon-only nav */
 @media (max-width: 640px) {
@@ -132,6 +148,7 @@ pre { font-family: var(--mono); font-size: 13px; color: #a6e22e; white-space: pr
 }
 
 @media (max-width: 380px) {
-    .app-title-text { display: none; }
+    /* Out of sight, but still read aloud */
+    .app-title-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
     .env-pill { max-width: 96px; }
 }

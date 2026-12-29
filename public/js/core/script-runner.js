@@ -56,8 +56,8 @@
             const console = { log: log('log'), info: log('info'), warn: log('warn'), error: log('error') };
 
             const store = (source, changes) => ({
-                get: (k) => (k in changes ? changes[k] : source[k]),
-                has: (k) => (k in changes ? changes[k] !== null : k in source),
+                get: (k) => (Object.hasOwn(changes, k) ? changes[k] ?? undefined : (Object.hasOwn(source, k) ? source[k] : undefined)),
+                has: (k) => (Object.hasOwn(changes, k) ? changes[k] !== null : Object.hasOwn(source, k)),
                 set: (k, v) => { changes[String(k)] = v == null ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v)); },
                 unset: (k) => { changes[String(k)] = null; },
                 toObject: () => {

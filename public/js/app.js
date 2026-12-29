@@ -1,5 +1,6 @@
 document.addEventListener('DOMContentLoaded', () => {
     let rawResponseData = null;
+    let rawResponseText = null; // JSON exactly as received; rawResponseData rounds large numbers
     let rawResponseHeaders = null;
     let currentCollectionId = null;
     let binaryFileState = null; // { name, size, type, base64 }
@@ -15,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', () => {
             document.querySelectorAll('.tab-btn, .tab-content').forEach(el => el.classList.remove('active'));
             btn.classList.add('active');
+            document.querySelectorAll('.tab-btn').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
             const target = document.getElementById(btn.dataset.tab);
             if (target) target.classList.add('active');
         });
@@ -23,7 +25,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Response Sub-Tabs (Body vs Headers)
     document.querySelectorAll('.resp-tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
-            document.querySelectorAll('.resp-tab-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.resp-tab-btn').forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-selected', String(b === btn));
+            });
             document.querySelectorAll('.resp-tab-content').forEach(c => {
                 c.classList.remove('active');
                 c.classList.add('hidden');
@@ -100,8 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            const parsed = JSON.parse(content);
-            textArea.value = JSON.stringify(parsed, null, 2);
+            textArea.value = JsonText.format(content);
             Toast.show("JSON is valid and formatted!", "success");
         } catch (err) {
             Toast.show(`Invalid JSON: ${err.message}`, "error");
@@ -148,8 +152,12 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     binaryDropzone.addEventListener('click', () => binaryInput.click());
+    binaryDropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); binaryInput.click(); }
+    });
     binaryInput.addEventListener('change', () => {
         if (binaryInput.files[0]) handleBinaryFile(binaryInput.files[0]);
+        binaryInput.value = ''; // so choosing the same file again (e.g. in another tab) still counts as a change
     });
 
     binaryDropzone.addEventListener('dragover', (e) => {
@@ -218,30 +226,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 // Check expiration
-                let expStatus = '<span style="color:#8c90a4;">No expiration (exp) claim</span>';
+                let expStatus = '<span style="color:var(--text-muted);">No expiration (exp) claim</span>';
                 if (parsed.payload.exp) {
                     const expTimeMs = parsed.payload.exp * 1000;
                     const diffMs = expTimeMs - Date.now();
                     const expDateStr = new Date(expTimeMs).toLocaleString();
                     if (diffMs > 0) {
                         const hours = Math.round(diffMs / 3600000);
-                        expStatus = `<span style="color:#4caf50; font-weight:bold;">Valid</span> (Expires in ~${hours}h • ${expDateStr})`;
+                        expStatus = `<span style="color:var(--ok); font-weight:bold;">Valid</span> (Expires in ~${hours}h • ${expDateStr})`;
                     } else {
                         const hoursAgo = Math.round(Math.abs(diffMs) / 3600000);
-                        expStatus = `<span style="color:#ef5350; font-weight:bold;">EXPIRED</span> (~${hoursAgo}h ago • ${expDateStr})`;
+                        expStatus = `<span style="color:var(--danger); font-weight:bold;">EXPIRED</span> (~${hoursAgo}h ago • ${expDateStr})`;
                     }
                 }
 
                 const overlay = Dialog.createOverlay();
                 overlay.innerHTML = `
                     <div class="custom-dialog" style="max-width: 580px; width: 92%;">
-                        <h3 style="margin-bottom:10px;">Decoded JWT Token</h3>
-                        <div style="font-size:12px; margin-bottom:8px; color:#8c90a4;">
+                        <h2 id="dialog-title" style="margin-bottom:10px;">Decoded JWT Token</h2>
+                        <div style="font-size:12px; margin-bottom:8px; color:var(--text-muted);">
                             Status: ${expStatus}
                         </div>
-                        <div style="font-size:11px; color:#8c90a4; margin-bottom:4px; font-weight:bold;">HEADER</div>
+                        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px; font-weight:bold;">HEADER</div>
                         <pre class="jwt-claims-pre" style="max-height:120px; margin-bottom:10px;">${DOM.escapeHTML(JSON.stringify(parsed.header, null, 2))}</pre>
-                        <div style="font-size:11px; color:#8c90a4; margin-bottom:4px; font-weight:bold;">PAYLOAD CLAIMS</div>
+                        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px; font-weight:bold;">PAYLOAD CLAIMS</div>
                         <pre class="jwt-claims-pre">${DOM.escapeHTML(JSON.stringify(parsed.payload, null, 2))}</pre>
                         <div class="dialog-actions" style="margin-top:14px;">
                             <button class="dialog-btn dialog-cancel">Close</button>
@@ -386,6 +394,15 @@ document.addEventListener('DOMContentLoaded', () => {
         updateEnvButtonLabel();
     });
 
+    // Variables only change with "Save Variables", so ask before showing something else throws edits away
+    const confirmDiscardEnv = async () => {
+        const secretsShown = [...document.querySelectorAll('#env-list .input-row.is-secret .h-key')].map(i => i.value.trim()).filter(Boolean);
+        const snapshot = (vars, secrets) => JSON.stringify([Object.entries(vars).map(([k, v]) => [k, String(v).trim()]).sort(), [...new Set(secrets)].sort()]);
+        const stored = StorageService.getProfilesData().profiles[modalViewingProfile] || {};
+        if (snapshot(DOM.getRowData('env-list'), secretsShown) === snapshot(stored, StorageService.getSecretKeys(modalViewingProfile).filter(k => k in stored))) return true;
+        return Dialog.confirm(`Discard unsaved changes to "${modalViewingProfile}"?`, { confirmText: 'Discard' });
+    };
+
     // Environment Profiles Modal Rendering
     const renderEnvModal = (selectedProfileName = null) => {
         const data = StorageService.getProfilesData();
@@ -414,7 +431,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }).join('');
 
         tabsContainer.querySelectorAll('.profile-tab').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
+                if (btn.dataset.profile === modalViewingProfile || !await confirmDiscardEnv()) return;
                 renderEnvModal(btn.dataset.profile);
             });
         });
@@ -473,7 +491,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Set Active Profile Button inside Modal
-    document.getElementById('set-active-profile-btn').addEventListener('click', () => {
+    document.getElementById('set-active-profile-btn').addEventListener('click', async () => {
+        if (!await confirmDiscardEnv()) return;
         StorageService.setActiveProfile(modalViewingProfile);
         renderEnvModal(modalViewingProfile);
         updateEnvButtonLabel();
@@ -482,6 +501,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Create New Profile (starts as a copy of the active profile's variables)
     document.getElementById('new-profile-btn').addEventListener('click', async () => {
+        if (!await confirmDiscardEnv()) return;
         const name = await Dialog.prompt('New environment profile', '', 'e.g. QA');
         if (!name) return;
         const data = StorageService.getProfilesData();
@@ -494,7 +514,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Duplicate Profile
-    document.getElementById('duplicate-profile-btn').addEventListener('click', () => {
+    document.getElementById('duplicate-profile-btn').addEventListener('click', async () => {
+        if (!await confirmDiscardEnv()) return;
         const data = StorageService.getProfilesData();
         let newName = `${modalViewingProfile} Copy`;
         let counter = 1;
@@ -512,6 +533,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Rename Profile (keeps its position in the tab order)
     document.getElementById('rename-profile-btn').addEventListener('click', async () => {
+        if (!await confirmDiscardEnv()) return;
         const oldName = modalViewingProfile;
         const newName = await Dialog.prompt('Rename profile', oldName, 'Profile name');
         if (!newName || newName === oldName) return;
@@ -942,7 +964,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return `
                 <div class="chain-master-item ${step.id === selectedStepId ? 'is-selected' : ''} ${isRunning ? 'is-running' : ''} ${!isRunning && res ? (res.passed ? 'is-passed' : 'is-failed') : ''} ${isDisabled ? 'is-disabled' : ''}" data-step-id="${id}">
                     <span class="drag-handle" title="Drag to reorder" aria-hidden="true">${WorkflowIcons.grip}</span>
-                    <input type="checkbox" class="step-checkbox master-step-checkbox" data-step-id="${id}" ${isDisabled ? '' : 'checked'} title="${isDisabled ? 'Enable step' : 'Skip this step when running'}">
+                    <input type="checkbox" class="step-checkbox master-step-checkbox" data-step-id="${id}" ${isDisabled ? '' : 'checked'} aria-label="Run this step" title="${isDisabled ? 'Enable step' : 'Skip this step when running'}">
                     <div class="step-item-meta">
                         <div class="step-item-top">
                             <span class="step-method-badge ${DOM.getMethodColor(step.method)}">${DOM.escapeHTML(step.method || 'GET')}</span>
@@ -1012,7 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (bodyFormat === 'form-data') bodyFormats['form-data'] = 'Form data (imported)';
         if (bodyFormat === 'binary') bodyFormats['binary'] = 'Binary (imported)';
         const tab = (key, label, extra = '') => `
-            <button class="step-inspector-tab ${activeInspectorTab === key ? 'active' : ''}" data-tab="${key}">${label}${extra}</button>`;
+            <button class="step-inspector-tab ${activeInspectorTab === key ? 'active' : ''}" role="tab" aria-selected="${activeInspectorTab === key}" data-tab="${key}">${label}${extra}</button>`;
         const panelStyle = (key) => activeInspectorTab === key ? '' : 'style="display:none"';
 
         detailPane.innerHTML = `
@@ -1031,7 +1053,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <div class="step-detail-url-bar">
                 <select class="step-detail-method-select ${DOM.getMethodColor(step.method)}" id="step-method-select" aria-label="HTTP method">
-                    ${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'].map(m => `<option value="${m}" ${step.method === m ? 'selected' : ''}>${m}</option>`).join('')}
+                    ${[...new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', step.method || 'GET'])].map(m => `<option value="${DOM.escapeHTML(m)}" ${step.method === m ? 'selected' : ''}>${DOM.escapeHTML(m)}</option>`).join('')}
                 </select>
                 <div class="step-detail-url-wrap">
                     <input type="text" class="step-detail-url-input" id="step-url-input" value="${DOM.escapeHTML(step.url || '')}" placeholder="https://api.example.com/items/{{id}}" aria-label="URL">
@@ -1103,7 +1125,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="step-run-options">
                         <label><span>Wait before</span><input type="number" min="0" step="100" inputmode="numeric" data-step-num="delayMs" value="${Number(step.delayMs) || ''}" placeholder="0"><small>ms</small></label>
                         <label><span>Retries</span><input type="number" min="0" max="10" step="1" inputmode="numeric" data-step-num="retries" value="${Number(step.retries) || ''}" placeholder="0"></label>
-                        <label><span>Retry wait</span><input type="number" min="0" step="100" inputmode="numeric" data-step-num="retryDelayMs" value="${step.retryDelayMs ?? ''}" placeholder="1000"><small>ms</small></label>
+                        <label><span>Retry wait</span><input type="number" min="0" step="100" inputmode="numeric" data-step-num="retryDelayMs" value="${step.retryDelayMs == null ? '' : Number(step.retryDelayMs) || 0}" placeholder="1000"><small>ms</small></label>
                     </div>
                     <p class="step-panel-hint">Retries run again when the request fails or a check doesn't pass.</p>
                 </div>
@@ -1152,7 +1174,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <p class="step-panel-hint">The workflow stops at this step if any check fails. With no checks, any 2xx/3xx status passes.</p>
                 <div class="rule-list">
                     ${assertions.length === 0 ? `<div class="rule-empty">No assertions yet.</div>` : assertions.map((a, i) => {
-                        const aRes = res?.assertions?.[i];
+                        const aRes = res?.assertions?.filter(x => x.type !== 'script')[i]; // script tests are listed after these
                         return `
                         <div class="rule-row ${aRes ? (aRes.passed ? 'passed' : 'failed') : ''}" ${aRes ? `title="${DOM.escapeHTML(aRes.message)}"` : ''}>
                             ${aRes ? (aRes.passed ? WorkflowIcons.check : WorkflowIcons.cross) : ''}
@@ -1186,7 +1208,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ${res.error ? `<div class="step-response-error">${DOM.escapeHTML(res.error)}</div>` : ''}
                     ${res.attempts > 1 ? `<p class="step-panel-hint">Took ${res.attempts} attempts.</p>` : ''}
                     ${renderScriptResults((res.assertions || []).filter(a => a.type === 'script').map(a => ({ name: a.message, passed: a.passed })), res.logs)}
-                    <pre class="step-response-pre">${DOM.escapeHTML(res.data == null || res.data === '' ? 'No content' : (typeof res.data === 'object' ? JSON.stringify(res.data, null, 2) : String(res.data)))}</pre>
+                    <pre class="step-response-pre">${DOM.escapeHTML(res.data == null || res.data === '' ? 'No content' : FormatterService.formatOutput(res.data, 'auto', res.text))}</pre>
                 ` : `
                     <div class="chain-empty-state">
                         <p>This step hasn't run yet.</p>
@@ -1230,7 +1252,10 @@ document.addEventListener('DOMContentLoaded', () => {
         detailPane.querySelectorAll('.step-inspector-tab').forEach(tabBtn => {
             tabBtn.addEventListener('click', () => {
                 activeInspectorTab = tabBtn.dataset.tab;
-                detailPane.querySelectorAll('.step-inspector-tab').forEach(b => b.classList.toggle('active', b === tabBtn));
+                detailPane.querySelectorAll('.step-inspector-tab').forEach(b => {
+                    b.classList.toggle('active', b === tabBtn);
+                    b.setAttribute('aria-selected', String(b === tabBtn));
+                });
                 detailPane.querySelectorAll('.step-inspector-panel').forEach(p => {
                     p.style.display = p.id === `panel-${activeInspectorTab}` ? '' : 'none';
                 });
@@ -1344,6 +1369,7 @@ document.addEventListener('DOMContentLoaded', () => {
             btn.addEventListener('click', () => {
                 const idx = parseInt(btn.dataset.assIdx, 10);
                 update(s => { s.assertions.splice(idx, 1); });
+                lastWorkflowResults[step.id]?.assertions?.splice(idx, 1); // keep results next to their checks
                 renderDetailPane(step.id);
             });
         });
@@ -1390,6 +1416,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await ChainService.executeStep(freshStep, activeRuntimeContext, chain.auth);
                 lastWorkflowResults[freshStep.id] = res;
                 Object.assign(activeRuntimeContext, res.extracted || {});
+                (res.unset || []).forEach(k => delete activeRuntimeContext[k]);
                 updateRibbonUI(res.passed ? 'Step passed' : 'Step failed', `${res.duration}ms`);
                 Toast.show(res.passed ? `Step passed (${res.status} in ${res.duration}ms)` : `Step failed: ${res.error || 'assertion failed'}`, res.passed ? 'success' : 'error');
             } catch (err) {
@@ -1422,7 +1449,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 bodyFormat: s.bodyFormat || 'none',
                 body: s.body || '',
                 rawFormData: s.rawFormData,
-                binaryFile: s.binaryFile
+                binaryFile: s.binaryFile,
+                followRedirects: s.followRedirects,
+                timeoutSec: s.timeoutSec
             };
             if (data.bodyFormat === 'urlencoded') {
                 // The editor uses key/value rows for urlencoded bodies
@@ -1505,8 +1534,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const when = new Date(overall.startedAt || Date.now());
         const passedCount = overall.results.filter(r => r.result.passed).length;
         const stepsById = Object.fromEntries((chain.steps || []).map((st, i) => [st.id, { ...st, index: i + 1 }]));
-        const body = (data) => {
-            const text = data == null || data === '' ? '' : (typeof data === 'object' ? JSON.stringify(data, null, 2) : String(data));
+        const body = (data, raw) => {
+            const text = data == null || data === '' ? '' : FormatterService.formatOutput(data, 'auto', raw);
             return text.length > 20000 ? `${text.slice(0, 20000)}\n… (${text.length - 20000} more characters)` : text;
         };
         const status = overall.cancelled ? 'Stopped' : (overall.passed ? 'Passed' : 'Failed');
@@ -1521,7 +1550,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${(r.assertions || []).length ? `<ul>${r.assertions.map(a => `<li class="${a.passed ? 'ok' : 'bad'}">${a.passed ? '✓' : '✗'} ${esc(a.message)}</li>`).join('')}</ul>` : ''}
                 ${Object.keys(r.extracted || {}).length ? `<p class="meta">Variables: ${Object.entries(r.extracted).map(([k, v]) => `<code>${esc(k)}=${esc(String(v).slice(0, 80))}</code>`).join(' ')}</p>` : ''}
                 ${(r.logs || []).length ? `<details><summary>Console (${r.logs.length})</summary><pre>${esc(r.logs.map(l => l.text).join('\n'))}</pre></details>` : ''}
-                <details><summary>Response body</summary><pre>${esc(body(r.data)) || '(empty)'}</pre></details>
+                <details><summary>Response body</summary><pre>${esc(body(r.data, r.text)) || '(empty)'}</pre></details>
             </section>`;
         }).join('');
         const json = JSON.stringify({ workflow: chain.name, environment, startedAt: when.toISOString(), status, totalDuration: overall.totalDuration, startStep: startStepId || null, results: overall.results.map(({ stepId, stepName, result }) => ({ stepId, stepName, ...result })) });
@@ -1789,7 +1818,7 @@ ${rows || '<p>No steps ran.</p>'}
                     retryInfo = null;
                     runningStepId = null;
                     lastWorkflowResults[progress.stepId] = progress.result;
-                    Object.assign(activeRuntimeContext, progress.runtimeContext || {});
+                    activeRuntimeContext = { ...(progress.runtimeContext || {}) };
                     updateRibbonUI();
                     if (selectedStepId === progress.stepId) renderDetailPane(progress.stepId);
                 }
@@ -1886,16 +1915,12 @@ ${rows || '<p>No steps ran.</p>'}
         let bodyFormat = req.bodyFormat || 'none';
         let body = req.body || '';
         if (bodyFormat === 'urlencoded') {
-            // Steps store urlencoded bodies as a raw string
-            const sp = new URLSearchParams();
-            (req.rawUrlencoded || []).filter(p => p.enabled !== false && p.key).forEach(p => sp.append(p.key, p.value || ''));
-            body = sp.toString();
+            // Steps store urlencoded bodies as a raw string ({{vars}} stay readable, so they are still filled in)
+            body = ApiService.encodePairs(ApiService.pairs(req.rawUrlencoded), { keepVars: true });
         }
 
-        // Steps have no params editor, so fold query params into the URL ({{vars}} kept readable)
-        const enc = (v) => encodeURIComponent(v).replace(/%7B%7B(.*?)%7D%7D/g, '{{$1}}');
-        const query = Object.entries(req.params || {}).map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&');
-        const url = query ? req.url + (req.url.includes('?') ? '&' : '?') + query : req.url;
+        // Fold query params into the URL: a step's own params can't repeat a key
+        const url = ApiService.appendQuery(req.url, ApiService.encodePairs(ApiService.pairs(req.rawParams, req.params), { keepVars: true }));
 
         appendStep({
             id: 'step_' + Date.now(),
@@ -1917,6 +1942,10 @@ ${rows || '<p>No steps ran.</p>'}
             body,
             rawFormData: bodyFormat === 'form-data' ? req.rawFormData : undefined,
             binaryFile: bodyFormat === 'binary' ? req.binaryFile : undefined,
+            followRedirects: req.followRedirects,
+            timeoutSec: req.timeoutSec,
+            preScript: req.preScript || '',
+            testScript: req.testScript || '',
             params: {},
             extracts: [],
             assertions: [{ id: 'ass_' + Date.now(), type: 'status_equals', value: '200' }]
@@ -1956,7 +1985,7 @@ ${rows || '<p>No steps ran.</p>'}
         if (!rows.length) return list.innerHTML = '<p class="empty-list">No matching requests</p>';
         list.innerHTML = rows.map(({ item, i }) => `
             <li class="list-item" data-index="${i}" data-store="apiHistory">
-                <div class="item-info"><span class="hist-method ${DOM.getMethodColor(item.method)}">${item.method}</span><span class="item-url">${DOM.escapeHTML(item.url)}</span></div>
+                <div class="item-info"><span class="hist-method ${DOM.getMethodColor(item.method)}">${DOM.escapeHTML(item.method)}</span><span class="item-url">${DOM.escapeHTML(item.url)}</span></div>
                 <span class="item-time" title="${item.timestamp ? new Date(item.timestamp).toLocaleString() : ''}">${timeAgo(item.timestamp)}</span>
                 <button class="delete-btn" aria-label="Remove from history">×</button>
             </li>
@@ -1997,7 +2026,7 @@ ${rows || '<p>No steps ran.</p>'}
                     ${folders[folderName].map(item => `
                         <li class="list-item" data-index="${item.originalIndex}" data-store="apiCollections">
                             ${query ? '' : `<span class="drag-handle" title="Drag to reorder" aria-hidden="true"><svg class="ui-icon" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>`}
-                            <div class="item-info"><span class="hist-method ${DOM.getMethodColor(item.method)}">${item.method}</span><span class="item-name" title="${DOM.escapeHTML(item.url || '')}">${DOM.escapeHTML(item.name)}</span></div>
+                            <div class="item-info"><span class="hist-method ${DOM.getMethodColor(item.method)}">${DOM.escapeHTML(item.method)}</span><span class="item-name" title="${DOM.escapeHTML(item.url || '')}">${DOM.escapeHTML(item.name)}</span></div>
                             <button type="button" class="item-menu-btn icon-menu-btn" aria-label="Request actions" title="More actions"><svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
                         </li>`).join('')}
                 </ul>
@@ -2150,7 +2179,7 @@ ${rows || '<p>No steps ran.</p>'}
     document.getElementById('download-backup-btn').addEventListener('click', () => {
         const date = new Date().toISOString().slice(0, 10);
         const includeSecrets = document.getElementById('backup-include-secrets').checked;
-        Exporter.download(JSON.stringify(BackupService.createBackup({ includeSecrets }), null, 2), 'json', `api-client-pro-backup-${date}.json`);
+        Exporter.download(JSON.stringify(BackupService.createBackup({ includeSecrets }), null, 2), 'json', `pelicurl-backup-${date}.json`);
     });
     document.getElementById('restore-backup-btn').addEventListener('click', () => {
         Exporter.importJSON((data) => {
@@ -2183,7 +2212,7 @@ ${rows || '<p>No steps ran.</p>'}
         updateScriptsDot();
         updateSettingsIndicator();
         updateVarWarning();
-        DOM.setDropdown('method-dropdown', data.method || 'GET');
+        DOM.setDropdown('method-dropdown', String(data.method || 'GET').toUpperCase());
         
         // Params
         document.getElementById('params-list').innerHTML = '';
@@ -2289,7 +2318,7 @@ ${rows || '<p>No steps ran.</p>'}
 
     // Every string that is actually sent for the current body format / auth type
     const collectRequestStrings = (state) => {
-        const strings = [state.url, ...Object.entries(state.params || {}).flat(), ...Object.entries(state.headers || {}).flat()];
+        const strings = [state.url, ...ApiService.pairs(state.rawParams, state.params).flat(), ...Object.entries(state.headers || {}).flat()];
         if (['json', 'xml', 'text'].includes(state.bodyFormat)) strings.push(state.body);
         if (state.bodyFormat === 'urlencoded') (state.rawUrlencoded || []).filter(r => r.enabled !== false).forEach(r => strings.push(r.key, r.value));
         if (state.bodyFormat === 'form-data') (state.rawFormData || []).filter(r => r.enabled !== false && r.type !== 'file').forEach(r => strings.push(r.key, r.value));
@@ -2301,10 +2330,11 @@ ${rows || '<p>No steps ran.</p>'}
 
     const varWarning = document.getElementById('var-warning');
     let varWarningFrame = 0;
+    let missingVars = [];
     const updateVarWarning = () => {
         cancelAnimationFrame(varWarningFrame);
         varWarningFrame = requestAnimationFrame(() => {
-            const missing = StorageService.findUndefinedVars(collectRequestStrings(scrapeCurrentState()));
+            const missing = missingVars = StorageService.findUndefinedVars(collectRequestStrings(scrapeCurrentState()));
             varWarning.classList.toggle('hidden', missing.length === 0);
             if (!missing.length) return;
             const names = missing.slice(0, 4).map(n => `<code>{{${DOM.escapeHTML(n)}}}</code>`).join(' ');
@@ -2313,7 +2343,10 @@ ${rows || '<p>No steps ran.</p>'}
         });
     };
     varWarning.addEventListener('click', (e) => {
-        if (e.target.closest('.var-warning-btn')) document.getElementById('open-env-btn').click();
+        if (!e.target.closest('.var-warning-btn')) return;
+        document.getElementById('open-env-btn').click();
+        const rows = missingVars.map(name => addEnvRow(name));
+        rows[0]?.querySelector('.h-val').focus();
     });
     ['input', 'change', 'click'].forEach(type => {
         document.getElementById('request-form').addEventListener(type, updateVarWarning);
@@ -2435,7 +2468,7 @@ api.test('responds in under 1s', () => {
             apiKeyValue: document.getElementById('auth-api-key-val')?.value?.trim(),
             apiKeyAddTo,
             authUser: document.getElementById('auth-basic-user')?.value?.trim(),
-            authPass: document.getElementById('auth-basic-pass')?.value?.trim(),
+            authPass: document.getElementById('auth-basic-pass')?.value, // spaces can be part of a password
             followRedirects: followRedirectsInput.checked,
             timeoutSec: Number(timeoutInput.value) || null,
             preScript: preScriptInput.value,
@@ -2468,20 +2501,18 @@ api.test('responds in under 1s', () => {
         reqData.folder = result.folder;
         reqData.name = result.name;
 
-        if (result.action === 'update') {
-            const index = collections.findIndex(c => c.id === currentCollectionId);
-            if (index > -1) {
-                reqData.id = currentCollectionId;
-                collections[index] = reqData;
-                Toast.show(`Updated "${reqData.name}"`);
-            }
-        } else {
-            reqData.id = StorageService.generateId();
-            collections.unshift(reqData);
-            currentCollectionId = reqData.id;
-            Toast.show("Saved to Collections!");
+        const index = result.action === 'update' ? collections.findIndex(c => c.id === currentCollectionId) : -1;
+        reqData.id = index > -1 ? currentCollectionId : StorageService.generateId();
+        const withRequest = (item) => (index > -1 ? collections.map((c, i) => (i === index ? item : c)) : [item, ...collections]);
+
+        let message = index > -1 ? `Updated "${reqData.name}"` : 'Saved to Collections!';
+        if (!StorageService.set('apiCollections', withRequest(reqData), { quiet: true })) {
+            // Usually a large file: keep the request, and ask for the file again when it's opened
+            if (!StorageService.set('apiCollections', withRequest(StorageService.withoutFiles(reqData)))) return;
+            message = 'Saved without its files: they are too large for the browser\'s storage';
         }
-        StorageService.set('apiCollections', collections);
+        currentCollectionId = reqData.id;
+        Toast.show(message);
         scheduleTabSave(0);
     });
 
@@ -2555,7 +2586,9 @@ api.test('responds in under 1s', () => {
             frame.setAttribute('sandbox', '');
             frame.title = 'HTML preview';
             const base = lastResponseUrl ? `<base href="${DOM.escapeHTML(lastResponseUrl)}" target="_blank">` : '';
-            frame.srcdoc = base + data;
+            // Inside <head>, because anything before the doctype would switch the page to quirks mode
+            const head = /<head(\s[^>]*)?>/i;
+            frame.srcdoc = head.test(data) ? data.replace(head, (m) => m + base) : base + data;
             wrap.appendChild(frame);
         }
         container.appendChild(wrap);
@@ -2580,12 +2613,13 @@ api.test('responds in under 1s', () => {
             responseText = kind === 'html' ? data : FormatterService.formatOutput(data, 'text');
             document.getElementById('response-window').dataset.view = 'rich';
         } else if (fmt === 'tree' && data && typeof data === 'object' && !data._isBinary) {
-            rich.appendChild(JsonTree.build(data));
-            responseText = JSON.stringify(data, null, 2);
+            rich.appendChild(JsonTree.build(rawResponseText ? JsonText.parse(rawResponseText, JsonText.BIG) : data));
+            responseText = FormatterService.formatOutput(data, 'json', rawResponseText);
             document.getElementById('response-window').dataset.view = 'rich';
         } else {
             const empty = data === '' || data == null;
-            setResponseOutput(empty ? '(empty response body)' : FormatterService.formatOutput(data, fmt === 'tree' ? 'auto' : fmt));
+            setResponseOutput(empty ? '(empty response body)' : FormatterService.formatOutput(data, fmt === 'tree' ? 'auto' : fmt, rawResponseText));
+            if (empty) responseText = ''; // nothing to copy or export
         }
         refreshResponseSearch();
     };
@@ -2659,7 +2693,7 @@ api.test('responds in under 1s', () => {
                 Toast.show("No response headers to copy", "error");
                 return;
             }
-            textToCopy = Object.entries(rawResponseHeaders).map(([k, v]) => `${k}: ${v}`).join('\n');
+            textToCopy = Object.entries(rawResponseHeaders).flatMap(([k, v]) => [v].flat().map(item => `${k}: ${item}`)).join('\n');
         } else {
             textToCopy = responseText;
             if (document.getElementById('response-window').dataset.state !== 'ready' || !textToCopy) {
@@ -2693,7 +2727,8 @@ api.test('responds in under 1s', () => {
                 return;
             }
             if (getPreviewKind() === 'html' && fmt === 'preview') return Exporter.download(responseText, 'text', `response_${Date.now()}.html`);
-            Exporter.download(responseText, fmt === 'tree' ? 'json' : fmt);
+            const isJson = fmt === 'tree' || (fmt === 'auto' && rawResponseData && typeof rawResponseData === 'object');
+            Exporter.download(responseText, isJson ? 'json' : fmt);
         }
     });
 
@@ -2727,6 +2762,7 @@ api.test('responds in under 1s', () => {
         const output = document.getElementById('response-output');
         const rich = document.getElementById('response-rich');
         TextFinder.clear(output);
+        TextFinder.clear(rich);
         searchHits = [];
         searchIndex = -1;
         const query = searchInput.value;
@@ -2794,26 +2830,30 @@ api.test('responds in under 1s', () => {
             }
             const existing = StorageService.get('apiCollections');
             const ids = new Set(existing.map(c => c.id));
-            const withFreshIds = (list) => list.map(item => (item.id && !ids.has(item.id) ? item : { ...item, id: Importers.makeId('col') }));
+            const withFreshIds = (list) => list.map(item => {
+                const id = item.id && !ids.has(item.id) ? item.id : Importers.makeId('col');
+                ids.add(id);
+                return { ...item, id, name: item.name || item.url };
+            });
 
             if (Array.isArray(data)) {
                 const valid = data.filter(item => item && typeof item === 'object' && typeof item.url === 'string');
                 if (!valid.length) return Toast.show('No requests found in that file', 'error');
-                StorageService.set('apiCollections', [...existing, ...withFreshIds(valid)]);
+                if (!StorageService.set('apiCollections', [...existing, ...withFreshIds(valid)])) return;
                 renderCollections();
                 return Toast.show(`Imported ${valid.length} request${valid.length === 1 ? '' : 's'}`);
             }
             if (Importers.isSpec(data)) {
                 try {
                     const { title, requests } = Importers.openApiToRequests(data);
-                    StorageService.set('apiCollections', [...existing, ...requests]);
+                    if (!StorageService.set('apiCollections', [...existing, ...requests])) return;
                     keepFolderOpen(requests[0].folder);
                     return Toast.show(`Imported ${requests.length} requests from "${title}"`);
                 } catch (err) {
                     return Toast.show(err.message, 'error');
                 }
             }
-            if (data?.format === BackupService.FORMAT) return Toast.show('That is a backup or workflow file. Use Backup in the header.', 'error');
+            if (BackupService.isOurs(data)) return Toast.show('That is a backup or workflow file. Use Backup in the header.', 'error');
             Toast.show('Not a collection or OpenAPI / Swagger file', 'error');
         });
     });
@@ -2824,9 +2864,7 @@ api.test('responds in under 1s', () => {
         if (!Importers.looksLikeCurl(text)) return;
         e.preventDefault();
         try {
-            const request = Importers.parseCurl(text);
-            currentCollectionId = null;
-            loadRequestIntoEditor(request);
+            openRequest(Importers.parseCurl(text)); // in a new tab, unless this one is empty
             Toast.show('Imported cURL command');
         } catch (err) {
             Toast.show(`Could not import cURL: ${err.message}`, 'error');
@@ -2857,21 +2895,12 @@ api.test('responds in under 1s', () => {
     const formatBytes = (bytes) => bytes < 1024 ? `${bytes} B` : (bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(2)} MB`);
 
     const saveToHistory = (state) => {
-        try {
-            const history = StorageService.get('apiHistory');
-            // Re-sending the same request replaces the top entry, so history keeps its latest headers/body/settings
-            if (history.length && history[0].url === state.url && history[0].method === state.method) history.shift();
-            // Don't persist file contents in history: base64 payloads quickly exceed the localStorage quota
-            history.unshift({
-                ...state,
-                binaryFile: state.binaryFile ? { ...state.binaryFile, base64: '' } : null,
-                rawFormData: (state.rawFormData || []).map(f => f.type === 'file' ? { ...f, value: '' } : f)
-            });
-            if (history.length > 50) history.length = 50;
-            StorageService.set('apiHistory', history);
-        } catch (e) {
-            console.warn('Could not save request to history:', e);
-        }
+        const history = StorageService.get('apiHistory');
+        // Re-sending the same request replaces the top entry, so history keeps its latest headers/body/settings
+        if (history.length && history[0].url === state.url && history[0].method === state.method) history.shift();
+        // Don't persist file contents in history: base64 payloads quickly exceed the localStorage quota
+        history.unshift(StorageService.withoutFiles(state));
+        StorageService.set('apiHistory', history.slice(0, 50), { quiet: true });
     };
 
     // ---- Response display: every tab keeps its last "outcome" and re-renders it when shown
@@ -2887,6 +2916,7 @@ api.test('responds in under 1s', () => {
         redirectBadge.classList.add('hidden');
         document.getElementById('response-rich').replaceChildren();
         rawResponseData = null;
+        rawResponseText = null;
         rawResponseHeaders = null;
         renderResponseHeaders(null);
     };
@@ -2921,9 +2951,10 @@ api.test('responds in under 1s', () => {
         }
         const { result, elapsed } = outcome;
         rawResponseData = result.data;
+        rawResponseText = result.text ?? null;
         rawResponseHeaders = result.headers || {};
         lastResponseUrl = result.url || '';
-        renderResponseHeaders(rawResponseHeaders);
+        renderResponseHeaders(rawResponseHeaders, document.getElementById('headers-filter-input').value.trim());
         timeBadge.textContent = `${elapsed}ms`;
         sizeBadge.textContent = formatBytes(outcome.size);
         timeBadge.classList.remove('hidden');
@@ -2940,7 +2971,6 @@ api.test('responds in under 1s', () => {
     // Runs scripts + the request and returns an outcome (never throws)
     const performRequest = async (state, signal) => {
         const logs = [];
-        const start = Date.now();
         try {
             // Pre-request script can set variables and change the request before it's sent
             let sendState = state;
@@ -2957,22 +2987,25 @@ api.test('responds in under 1s', () => {
                     return { kind: 'error', message: `${error}\n\nThe request was not sent. See the Tests tab.`, tests: { logs, error } };
                 }
                 if (pre.request) {
+                    const params = pre.request.params || {};
                     sendState = {
                         ...state,
+                        // Rows can repeat a key, which the script's plain object can't: use them unless it changed something
+                        rawParams: JSON.stringify(params) === JSON.stringify(state.params) ? state.rawParams : undefined,
                         method: String(pre.request.method || state.method).toUpperCase(),
                         url: String(pre.request.url ?? state.url),
                         headers: pre.request.headers || {},
-                        params: pre.request.params || {},
+                        params,
                         body: pre.request.body ?? state.body
                     };
                 }
             }
 
+            const start = Date.now(); // scripts don't count towards the response time
             const result = await ApiService.execute(sendState, { signal });
             const elapsed = Date.now() - start;
-            const data = result.data;
-            const bodyText = typeof data === 'object' && data !== null ? (data._isBinary ? data.preview : JSON.stringify(data)) : String(data ?? '');
-            const size = data?._isBinary ? data.sizeBytes : new Blob([bodyText]).size;
+            const bodyText = ApiService.bodyText(result);
+            const size = result.sizeBytes ?? new Blob([bodyText]).size;
 
             let tests = { logs };
             if (ScriptRunner.hasCode(state.testScript)) {
@@ -3002,7 +3035,8 @@ api.test('responds in under 1s', () => {
             return Toast.show('Enter a URL to send', 'error');
         }
         if (confirmingSend) return;
-        const missing = StorageService.findUndefinedVars(collectRequestStrings(state));
+        // A pre-request script may be about to set a variable it mentions
+        const missing = StorageService.findUndefinedVars(collectRequestStrings(state)).filter(name => !state.preScript.includes(name));
         if (missing.length) {
             confirmingSend = true;
             const ok = await Dialog.confirm(
@@ -3077,13 +3111,9 @@ api.test('responds in under 1s', () => {
     let tabSaveTimer = null;
 
     const newTabId = () => `tab_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    // File contents aren't persisted (they'd overflow storage), same as history
-    const withoutFiles = (state) => ({
-        ...state,
-        binaryFile: state.binaryFile ? { ...state.binaryFile, base64: '' } : null,
-        rawFormData: (state.rawFormData || []).map(f => (f.type === 'file' ? { ...f, value: '' } : f))
-    });
-    const isBlankState = (st) => !st || (!st.url && !Object.keys(st.headers || {}).length && !String(st.body || '').trim()
+    const isBlankState = (st) => !st || (!st.url && !String(st.body || '').trim() && !st.binaryFile
+        && ![st.rawParams, st.rawHeaders, st.rawFormData, st.rawUrlencoded].some(rows => rows?.length)
+        && ![st.authToken, st.authUser, st.authPass, st.apiKeyValue].some(Boolean)
         && !ScriptRunner.hasCode(st.preScript) && !ScriptRunner.hasCode(st.testScript));
 
     const tabTitle = (tab) => {
@@ -3099,14 +3129,11 @@ api.test('responds in under 1s', () => {
     };
 
     const persistTabs = () => {
-        try {
-            localStorage.setItem(TABS_KEY, JSON.stringify({
-                activeTabId,
-                tabs: requestTabs.map(t => ({ id: t.id, collectionId: t.collectionId || null, state: withoutFiles(t.state || {}) }))
-            }));
-        } catch (e) {
-            console.warn('Could not save tabs:', e);
-        }
+        // File contents aren't persisted (they'd overflow storage), same as history
+        StorageService.set(TABS_KEY, {
+            activeTabId,
+            tabs: requestTabs.map(t => ({ id: t.id, collectionId: t.collectionId || null, state: StorageService.withoutFiles(t.state || {}) }))
+        }, { quiet: true });
     };
 
     const captureActiveTab = () => {

@@ -3,11 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#1a1b22">
-    <title>API Client Pro</title>
-    <meta name="description" content="Custom API client and proxy for making HTTP requests, testing endpoints, and managing collections.">
-    <meta property="og:title" content="API Client Pro">
-    <meta property="og:description" content="Custom API client and proxy for making HTTP requests, testing endpoints, and managing collections.">
+    <meta name="theme-color" content="#12355b">
+    <title>Pelicurl</title>
+    <meta name="description" content="Send HTTP requests, test APIs and chain them into workflows, from your own computer. No account, no cloud, no build step.">
+    <link rel="icon" href="./img/logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./img/apple-touch-icon.png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Pelicurl">
+    <meta property="og:description" content="Send HTTP requests, test APIs and chain them into workflows, from your own computer. No account, no cloud, no build step.">
     <link rel="stylesheet" href="./css/base.css">
     <link rel="stylesheet" href="./css/forms.css">
     <link rel="stylesheet" href="./css/components.css">
@@ -15,8 +19,8 @@
 <body>
     <header class="app-header">
         <h1 class="app-title">
-            <span class="app-logo" aria-hidden="true">{ }</span>
-            <span class="app-title-text">API Client Pro</span>
+            <img class="app-logo" src="./img/logo.svg" width="26" height="26" alt="">
+            <span class="app-title-text">Pelicurl</span>
         </h1>
         <nav class="header-actions" aria-label="Main">
             <button id="open-env-btn" class="env-pill" title="Active environment">
@@ -55,11 +59,11 @@
         <section class="request-config">
             <div class="tabs-wrapper">
                 <div class="tabs" role="tablist">
-                    <button class="tab-btn active" data-tab="tab-auth">Auth</button>
-                    <button class="tab-btn" data-tab="tab-params">Params<span class="tab-count hidden" id="params-count"></span></button>
-                    <button class="tab-btn" data-tab="tab-headers">Headers<span class="tab-count hidden" id="headers-count"></span></button>
-                    <button class="tab-btn" data-tab="tab-body">Body</button>
-                    <button class="tab-btn" data-tab="tab-scripts">Scripts<span class="tab-dot hidden" id="scripts-dot" aria-hidden="true"></span></button>
+                    <button class="tab-btn active" role="tab" aria-selected="true" data-tab="tab-auth">Auth</button>
+                    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-params">Params<span class="tab-count hidden" id="params-count"></span></button>
+                    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-headers">Headers<span class="tab-count hidden" id="headers-count"></span></button>
+                    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-body">Body</button>
+                    <button class="tab-btn" role="tab" aria-selected="false" data-tab="tab-scripts">Scripts<span class="tab-dot hidden" id="scripts-dot" aria-hidden="true"></span></button>
                 </div>
                 <div class="btn-group">
                     <button id="req-settings-btn" class="toolbar-btn icon-only" title="Request settings" aria-label="Request settings" aria-expanded="false" aria-controls="request-settings"><svg class="ui-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="settings-dot hidden" id="req-settings-dot" aria-hidden="true"></span></button>
@@ -179,9 +183,9 @@
         <section class="response-viewer" id="response-section">
             <div class="response-bar">
                 <div class="response-tabs" role="tablist">
-                    <button class="resp-tab-btn active" data-resp-tab="resp-tab-body">Response</button>
-                    <button class="resp-tab-btn" data-resp-tab="resp-tab-headers">Headers <span id="resp-headers-count" class="tab-count">0</span></button>
-                    <button class="resp-tab-btn hidden" data-resp-tab="resp-tab-tests" id="resp-tests-tab">Tests <span id="resp-tests-count" class="tab-count">0</span></button>
+                    <button class="resp-tab-btn active" role="tab" aria-selected="true" data-resp-tab="resp-tab-body">Response</button>
+                    <button class="resp-tab-btn" role="tab" aria-selected="false" data-resp-tab="resp-tab-headers">Headers <span id="resp-headers-count" class="tab-count">0</span></button>
+                    <button class="resp-tab-btn hidden" role="tab" aria-selected="false" data-resp-tab="resp-tab-tests" id="resp-tests-tab">Tests <span id="resp-tests-count" class="tab-count">0</span></button>
                 </div>
                 <div class="format-selector" id="response-format-selector">
                     <div class="custom-dropdown mini-dropdown" id="response-format-dropdown" title="View as">
@@ -222,8 +226,9 @@
                     <button type="button" id="resp-search-next" class="toolbar-btn icon-only" title="Next match (Enter)" aria-label="Next match"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></button>
                     <button type="button" id="resp-search-close" class="toolbar-btn icon-only" title="Close (Esc)" aria-label="Close search"><svg class="ui-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
                 </div>
-                <div class="response-window" id="response-window" data-state="empty">
+                <div class="response-window" id="response-window" tabindex="0" role="region" aria-label="Response" data-state="empty">
                     <div class="response-empty">
+                        <img class="response-empty-logo" src="./img/logo.svg" width="72" height="72" alt="">
                         <div class="response-empty-title">Send a request to see the response</div>
                         <div class="response-empty-sub">Press <kbd>Enter</kbd> in the URL bar, or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> anywhere</div>
                     </div>
@@ -241,7 +246,7 @@
             </div>
 
             <div id="resp-tab-headers" class="resp-tab-content hidden">
-                <div class="response-headers-window">
+                <div class="response-headers-window" tabindex="0" role="region" aria-label="Response headers">
                     <div id="response-headers-empty" class="response-empty">
                         <div class="response-empty-title">No response headers yet</div>
                     </div>
@@ -256,7 +261,7 @@
         </section>
     </main>
 
-    <div id="history-modal" class="modal hidden">
+    <div id="history-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="History">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>History</h2>
@@ -270,7 +275,7 @@
         </div>
     </div>
     
-    <div id="collections-modal" class="modal hidden">
+    <div id="collections-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Collections">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Collections</h2>
@@ -285,7 +290,7 @@
         </div>
     </div>
 
-    <div id="backup-modal" class="modal hidden">
+    <div id="backup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Backup &amp; restore">
         <div class="modal-content backup-modal-content">
             <div class="modal-header">
                 <h2>Backup &amp; restore</h2>
@@ -307,7 +312,7 @@
         </div>
     </div>
 
-    <div id="env-modal" class="modal hidden">
+    <div id="env-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Environment Profiles">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Environment Profiles</h2>
@@ -336,12 +341,12 @@
         </div>
     </div>
 
-    <div id="chains-modal" class="modal hidden">
+    <div id="chains-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Workflows">
         <div class="modal-content chains-modal-content">
             <!-- Header: title, workflow picker, primary actions -->
             <div class="chain-modal-header">
                 <div class="chain-header-title-wrap">
-                    <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ff6c37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--coral)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                     <h2>Workflows</h2>
                 </div>
                 <div class="chain-selector-bar">

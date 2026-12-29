@@ -41,7 +41,9 @@
 
     // Shell-style tokenizer: quotes, escapes, $'…' strings and line continuations
     const tokenize = (input) => {
-        const s = input.replace(/\\\r?\n/g, ' ').replace(/\^\r?\n/g, ' ');
+        // "Copy as cURL (cmd)" in browsers escapes quotes and line ends with ^
+        const unescaped = /\^["\r\n]/.test(input) ? input.replace(/\^\r?\n/g, ' ').replace(/\^([\s\S])/g, '$1') : input;
+        const s = unescaped.replace(/\\\r?\n/g, ' ');
         const tokens = [];
         let i = 0;
         while (i < s.length) {
@@ -58,6 +60,13 @@
                     i += 2;
                     while (i < s.length && s[i] !== "'") {
                         if (s[i] === '\\' && i + 1 < s.length) {
+                            // Browsers write characters such as ! as \u0021
+                            const code = /^\\(?:u([0-9a-f]{1,4})|x([0-9a-f]{1,2}))/i.exec(s.slice(i, i + 6));
+                            if (code) {
+                                token += String.fromCharCode(parseInt(code[1] || code[2], 16));
+                                i += code[0].length;
+                                continue;
+                            }
                             const n = s[i + 1];
                             token += { n: '\n', t: '\t', r: '\r', "'": "'", '\\': '\\' }[n] ?? n;
                             i += 2;
@@ -83,10 +92,43 @@
         return tokens;
     };
 
+    const decode = (v) => { try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch { return v; } };
+    // "a=1&b=x%20y" as rows. Values are decoded, because they are encoded again when sent.
+    const queryToRows = (query) => query.split('&').filter(Boolean).map(pair => {
+        const [k, ...rest] = pair.split('=');
+        return { key: decode(k), value: decode(rest.join('=')), enabled: true };
+    });
+
     const looksLikeCurl = (text) => /^\s*curl(\.exe)?\s/i.test(text || '');
 
+    // Every curl option that is followed by a value, so the value is never mistaken for the URL
+    const SHORT_WITH_VALUE = 'XHdFuAbemoxwTcrKDUEyYzCtPQ';
+    const LONG_WITH_VALUE = new Set(`request header data data-raw data-binary data-ascii data-urlencode json form form-string user
+        user-agent cookie referer url max-time connect-timeout output write-out retry retry-delay retry-max-time proxy proxy-user
+        proxy-header preproxy noproxy socks4 socks4a socks5 socks5-hostname cert cert-type key key-type pass cacert capath ciphers
+        tls13-ciphers curves pinnedpubkey crlfile upload-file cookie-jar config range dump-header limit-rate max-redirs max-filesize
+        resolve connect-to interface dns-servers oauth2-bearer aws-sigv4 url-query unix-socket abstract-unix-socket local-port
+        keepalive-time speed-limit speed-time trace trace-ascii stderr tls-max proto proto-redir proto-default time-cond continue-at
+        output-dir request-target variable`.split(/\s+/).map(name => `--${name}`));
+
     const parseCurl = (command) => {
-        const tokens = tokenize(command.trim());
+        // "-sSLXPOST" is -s -S -L -X POST: split bundled short options, up to the first one that takes a value
+        const tokens = [];
+        let isValue = false;
+        tokenize(command.trim()).forEach(tok => {
+            if (isValue || !/^-[^-]./.test(tok)) {
+                isValue = !isValue && (LONG_WITH_VALUE.has(tok) || (/^-[^-]$/.test(tok) && SHORT_WITH_VALUE.includes(tok[1])));
+                tokens.push(tok);
+                return;
+            }
+            for (let i = 1; i < tok.length; i++) {
+                tokens.push(`-${tok[i]}`);
+                if (!SHORT_WITH_VALUE.includes(tok[i])) continue;
+                if (i + 1 < tok.length) tokens.push(tok.slice(i + 1));
+                else isValue = true;
+                break;
+            }
+        });
         if (!tokens.length || !/^curl(\.exe)?$/i.test(tokens[0])) throw new Error('Not a cURL command');
 
         let method = null;
@@ -95,28 +137,21 @@
         const dataParts = [];
         const formParts = [];
         const urlencodedParts = [];
+        const extraQuery = [];
         let user = null;
         let forceGet = false;
         let followRedirects = false;
         let timeoutSec = null;
-
-        const takesValue = new Set(['-X', '--request', '-H', '--header', '-d', '--data', '--data-raw', '--data-binary', '--data-ascii',
-            '--data-urlencode', '-F', '--form', '--form-string', '-u', '--user', '-A', '--user-agent', '-b', '--cookie', '-e', '--referer',
-            '--url', '-m', '--max-time', '--connect-timeout', '-o', '--output', '-w', '--write-out', '--retry', '-x', '--proxy', '--cert', '--key', '--cacert', '-T', '--upload-file']);
 
         for (let i = 1; i < tokens.length; i++) {
             let tok = tokens[i];
             let value = null;
             // --flag=value
             const eq = tok.startsWith('--') ? tok.indexOf('=') : -1;
-            if (eq > 0 && takesValue.has(tok.slice(0, eq))) {
+            if (eq > 0 && LONG_WITH_VALUE.has(tok.slice(0, eq))) {
                 value = tok.slice(eq + 1);
                 tok = tok.slice(0, eq);
-            } else if (/^-[XHdFuAbem][^-]/.test(tok) && tok.length > 2) {
-                // -XPOST, -H'…' style
-                value = tok.slice(2);
-                tok = tok.slice(0, 2);
-            } else if (takesValue.has(tok)) {
+            } else if (LONG_WITH_VALUE.has(tok) || (/^-[^-]$/.test(tok) && SHORT_WITH_VALUE.includes(tok[1]))) {
                 value = tokens[++i] ?? '';
             }
 
@@ -130,6 +165,14 @@
                 case '-d': case '--data': case '--data-raw': case '--data-binary': case '--data-ascii':
                     dataParts.push(value.startsWith('@') && tok !== '--data-raw' ? '' : value);
                     break;
+                case '--json':
+                    dataParts.push(value.startsWith('@') ? '' : value);
+                    [['Content-Type', 'application/json'], ['Accept', 'application/json']].forEach(([key, v]) => {
+                        if (!headers.some(h => h.key.toLowerCase() === key.toLowerCase())) headers.push({ key, value: v, enabled: true });
+                    });
+                    break;
+                case '--oauth2-bearer': headers.push({ key: 'Authorization', value: `Bearer ${value}`, enabled: true }); break;
+                case '--url-query': extraQuery.push(value.replace(/^\+/, '')); break;
                 case '--data-urlencode': {
                     const idx = value.indexOf('=');
                     urlencodedParts.push(idx >= 0 ? { key: value.slice(0, idx), value: value.slice(idx + 1), enabled: true } : { key: value, value: '', enabled: true });
@@ -169,12 +212,9 @@
         if (qIndex >= 0) {
             const query = url.slice(qIndex + 1).split('#')[0];
             url = url.slice(0, qIndex);
-            rawParams = query.split('&').filter(Boolean).map(pair => {
-                const [k, ...rest] = pair.split('=');
-                const dec = (v) => { try { return decodeURIComponent(v.replace(/\+/g, ' ')); } catch { return v; } };
-                return { key: dec(k), value: dec(rest.join('=')), enabled: true };
-            });
+            rawParams = queryToRows(query);
         }
+        extraQuery.forEach(q => rawParams.push(...queryToRows(q)));
 
         const request = blankRequest({ followRedirects, timeoutSec });
         const contentTypeRow = headers.find(h => h.key.toLowerCase() === 'content-type');
@@ -183,11 +223,7 @@
 
         if (forceGet && (data || urlencodedParts.length)) {
             // -G sends the data as query parameters
-            data.split('&').filter(Boolean).forEach(pair => {
-                const [k, ...rest] = pair.split('=');
-                rawParams.push({ key: k, value: rest.join('='), enabled: true });
-            });
-            rawParams.push(...urlencodedParts);
+            rawParams.push(...queryToRows(data), ...urlencodedParts);
         } else if (formParts.length) {
             request.bodyFormat = 'form-data';
             request.rawFormData = formParts;
@@ -195,16 +231,12 @@
             // curl -d with no Content-Type sends form-encoded data
             || (!contentType && /^[^=&\s{[<]+=[^&]*(&[^=&\s]+=[^&]*)*$/.test(data.trim()))))) {
             request.bodyFormat = 'urlencoded';
-            const rows = data.split('&').filter(Boolean).map(pair => {
-                const [k, ...rest] = pair.split('=');
-                return { key: k, value: rest.join('='), enabled: true };
-            });
-            request.rawUrlencoded = [...rows, ...urlencodedParts];
+            request.rawUrlencoded = [...queryToRows(data), ...urlencodedParts];
         } else if (data) {
             const trimmed = data.trim();
             const isJson = contentType.includes('json') || ((trimmed.startsWith('{') || trimmed.startsWith('[')) && (() => { try { JSON.parse(trimmed); return true; } catch { return false; } })());
             request.bodyFormat = isJson ? 'json' : (contentType.includes('xml') || trimmed.startsWith('<') ? 'xml' : 'text');
-            request.body = isJson ? (() => { try { return JSON.stringify(JSON.parse(trimmed), null, 2); } catch { return data; } })() : data;
+            request.body = isJson ? (() => { try { return JsonText.format(trimmed); } catch { return data; } })() : data;
             if (!contentTypeRow && !isJson) headers.push({ key: 'Content-Type', value: 'application/x-www-form-urlencoded', enabled: true });
         }
 
@@ -246,15 +278,18 @@
     // quoted strings, | and > blocks, inline [] / {} on one line, comments)
     // ------------------------------------------------------------------
     const parseYAML = (text) => {
-        const lines = text.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').split('\n');
+        const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\t/g, '  ').split('\n');
         let pos = 0;
 
         const stripComment = (line) => {
             let inS = false, inD = false;
             for (let i = 0; i < line.length; i++) {
                 const c = line[i];
-                if (c === "'" && !inD) inS = !inS;
-                else if (c === '"' && !inS) inD = !inD;
+                // A quote only opens a string at the start of a value: in "Don't" it is an apostrophe
+                const opens = i === 0 || /[\s[{,]/.test(line[i - 1]);
+                if ((c === '\\' && inD) || (c === "'" && inS && line[i + 1] === "'")) i++; // \" and '' don't end a string
+                else if (c === "'" && !inD && (inS || opens)) inS = !inS;
+                else if (c === '"' && !inS && (inD || opens)) inD = !inD;
                 else if (c === '#' && !inS && !inD && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
             }
             return line;
@@ -349,7 +384,42 @@
             }
             if (/^[|>][-+]?\d*$/.test(r)) return blockScalar(r, indent);
             if (r.startsWith('&') || r.startsWith('*')) throw new Error('YAML anchors/aliases are not supported; use the JSON version of the spec');
-            return scalar(r);
+            return scalar(continued(r, indent));
+        };
+
+        // Quoted strings, inline lists and plain text may go on over the next, more indented lines
+        const isOpen = (value) => {
+            if (value[0] === '"') return !/^"(?:[^"\\]|\\.)*"/.test(value);
+            if (value[0] === "'") return !/^'(?:[^']|'')*'(?!')/.test(value);
+            if (value[0] !== '[' && value[0] !== '{') return false;
+            let depth = 0, q = null;
+            for (const c of value) {
+                if (q) { if (c === q) q = null; continue; }
+                if (c === '"' || c === "'") q = c;
+                else if (c === '[' || c === '{') depth++;
+                else if (c === ']' || c === '}') depth--;
+            }
+            return depth > 0;
+        };
+        const continued = (first, indent) => {
+            const wrapped = /^["'[{]/.test(first);
+            let value = first;
+            while (pos < lines.length && (wrapped ? isOpen(value) : true)) {
+                const line = lines[pos];
+                if (line.trim() === '') {
+                    // A blank line inside a value is a line break; after it, the value may have ended
+                    let next = pos;
+                    while (next < lines.length && lines[next].trim() === '') next++;
+                    if (next >= lines.length || (!wrapped && indentOf(lines[next]) <= indent)) break;
+                    pos = next;
+                    continue;
+                }
+                if (!wrapped && indentOf(line) <= indent) break;
+                const quoted = value[0] === '"' || value[0] === "'";
+                value += ` ${(quoted ? line : stripComment(line)).trim()}`;
+                pos++;
+            }
+            return wrapped && value[0] !== '[' && value[0] !== '{' ? value.replace(/^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*$/, '$1') : value;
         };
 
         const parseBlock = (indent) => {
@@ -365,9 +435,13 @@
                     const ind = indentOf(line);
                     const t = line.trim();
                     if (ind !== indent || !(t.startsWith('- ') || t === '-')) break;
-                    const rest = t === '-' ? '' : t.slice(2);
-                    const itemIndent = ind + 2;
-                    if (rest && findColon(stripComment(rest)) > 0 && !rest.startsWith('{') && !rest.startsWith('"') && !rest.startsWith("'")) {
+                    const rest = t.slice(1).trim();
+                    const itemIndent = ind + (t.length - rest.length); // "-   key" may have extra spaces
+                    if (rest && /^- /.test(rest)) {
+                        // "- - a" is a list in a list
+                        lines[pos] = ' '.repeat(itemIndent) + rest;
+                        arr.push(parseBlock(itemIndent));
+                    } else if (rest && findColon(stripComment(rest)) > 0 && !/^[{[]/.test(rest)) {
                         // "- key: value" starts a map; continue the map at the item's indentation
                         lines[pos] = ' '.repeat(itemIndent) + rest;
                         arr.push(parseBlock(itemIndent));
@@ -403,7 +477,11 @@
         if (pos >= lines.length) return null;
         const firstLine = stripComment(lines[pos]).trim();
         if (firstLine.startsWith('{') || firstLine.startsWith('[')) return JSON.parse(text);
-        return parseBlock(indentOf(lines[pos]));
+        const doc = parseBlock(indentOf(lines[pos]));
+        skipBlank();
+        // Better to say so than to import half a file
+        if (pos < lines.length) throw new Error(`Could not read line ${pos + 1}: "${lines[pos].trim().slice(0, 40)}"`);
+        return doc;
     };
 
     // ------------------------------------------------------------------
@@ -411,7 +489,7 @@
     // ------------------------------------------------------------------
     const parseSpecText = (text) => {
         const trimmed = text.trim();
-        if (trimmed.startsWith('{')) return JSON.parse(trimmed);
+        if (/^[{[]/.test(trimmed)) return JSON.parse(trimmed);
         return parseYAML(text);
     };
 
@@ -440,7 +518,13 @@
             if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0];
             const combo = schema.allOf || schema.oneOf || schema.anyOf;
             if (combo) {
-                if (schema.allOf) return Object.assign({}, ...schema.allOf.map(s => sample(s, depth + 1, seen)).filter(v => v && typeof v === 'object'));
+                if (schema.allOf) {
+                    const parts = schema.allOf.map(s => sample(s, depth + 1, seen)).filter(v => v != null);
+                    // allOf around a single simple type (often just to add a description) is that type
+                    if (parts.length && parts.every(v => typeof v !== 'object' || Array.isArray(v)) && !schema.properties) return parts[0];
+                    const own = schema.properties ? sample({ type: 'object', properties: schema.properties }, depth + 1, seen) : {};
+                    return Object.assign({}, ...parts.filter(v => typeof v === 'object'), own);
+                }
                 return sample(combo[0], depth + 1, seen);
             }
             const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
@@ -473,10 +557,15 @@
             methods.forEach(m => {
                 const op = pathItem[m];
                 if (!op) return;
-                const params = [...(pathItem.parameters || []), ...(op.parameters || [])].map(p => resolveRef(p));
+                // An operation's parameter replaces the path's parameter of the same name and place
+                const byKey = new Map();
+                [...(pathItem.parameters || []), ...(op.parameters || [])].map(p => resolveRef(p)).filter(p => p?.name || p?.in === 'body')
+                    .forEach(p => byKey.set(`${p.in}:${p.name}`, p));
+                const params = [...byKey.values()];
                 const exampleOf = (p) => {
-                    const v = p.example ?? p.schema?.example ?? p.schema?.default ?? p.default ?? (p.schema?.enum || p.enum || [])[0];
-                    return v === undefined || v === null ? '' : String(v);
+                    const schema = resolveRef(p.schema);
+                    const v = p.example ?? resolveRef(Object.values(p.examples || {})[0])?.value ?? schema?.example ?? schema?.default ?? p.default ?? (schema?.enum || p.enum || [])[0];
+                    return v === undefined || v === null ? '' : (typeof v === 'object' ? (Array.isArray(v) ? v.join(',') : JSON.stringify(v)) : String(v));
                 };
                 const rawParams = params.filter(p => p.in === 'query').map(p => ({ key: p.name, value: exampleOf(p), enabled: !!p.required }));
                 const rawHeaders = params.filter(p => p.in === 'header').map(p => ({ key: p.name, value: exampleOf(p), enabled: true }));
@@ -509,7 +598,7 @@
                     mediaType = Object.keys(content).find(t => t.includes('json')) || Object.keys(content)[0];
                     const media = content[mediaType] || {};
                     bodySchema = media.schema;
-                    mediaExample = media.example ?? Object.values(media.examples || {})[0]?.value;
+                    mediaExample = media.example ?? resolveRef(Object.values(media.examples || {})[0])?.value;
                 }
                 if (mediaType && request.bodyFormat === 'none') {
                     const value = mediaExample !== undefined ? mediaExample : sample(bodySchema);
@@ -521,7 +610,14 @@
                         const rows = Object.entries(props).map(([k, v]) => ({ key: k, value: (() => { const s = sample(v); return s == null || typeof s === 'object' ? '' : String(s); })(), enabled: true }));
                         if (mediaType.includes('multipart')) {
                             request.bodyFormat = 'form-data';
-                            request.rawFormData = rows.map(r => ({ ...r, type: 'text' }));
+                            const isFile = (name) => {
+                                const schema = resolveRef(props[name]) || {};
+                                const item = schema.type === 'array' ? resolveRef(schema.items) || {} : schema;
+                                return item.format === 'binary' || !!item.contentMediaType;
+                            };
+                            request.rawFormData = rows.map(r => (isFile(r.key)
+                                ? { ...r, type: 'file', value: '', filename: '', contentType: '' }
+                                : { ...r, type: 'text' }));
                         } else {
                             request.bodyFormat = 'urlencoded';
                             request.rawUrlencoded = rows;

@@ -6,17 +6,11 @@ const stripBrackets = (host) => host.replace(/^\[|\]$/g, '');
 /**
  * Protects the proxy from being used by anyone other than this app's own UI.
  *
- * - Host check: only "localhost", IP addresses and ALLOWED_HOSTS may reach the server.
- *   This blocks DNS-rebinding, where a malicious domain is re-pointed at 127.0.0.1.
- * - Origin check: browsers send Origin on cross-site requests; reject any that isn't us,
- *   so a web page you happen to visit can't drive the proxy.
- * - JSON only: a cross-site HTML form can't send application/json without a CORS preflight,
- *   which this server never approves.
- * - Optional token (PROXY_TOKEN): for LAN mode, so other devices on the network need it.
+ * Host check: only "localhost", IP addresses and ALLOWED_HOSTS may reach the server.
+ * This blocks DNS rebinding, where a malicious domain is re-pointed at 127.0.0.1.
  */
-export function requestGuard({ allowedHosts = [], token = '' } = {}) {
+export function hostGuard({ allowedHosts = [] } = {}) {
     const allowed = new Set(['localhost', ...allowedHosts.map(h => h.toLowerCase())]);
-    const tokenBuf = token ? Buffer.from(token) : null;
 
     const hostnameOf = (hostHeader) => {
         try {
@@ -32,6 +26,25 @@ export function requestGuard({ allowedHosts = [], token = '' } = {}) {
         return allowed.has(hostname) || hostname.endsWith('.localhost') || net.isIP(hostname) !== 0;
     };
 
+    return (req, res, next) => {
+        if (isAllowedHost(req.headers.host)) return next();
+        res.status(403).type('text/plain').send('Host not allowed. Add it to ALLOWED_HOSTS to use this hostname.');
+    };
+}
+
+/**
+ * Guards the API. Mount it on the API's path rather than comparing paths here: Express matches
+ * paths case-insensitively, so a check for "/api/" would let "/API/proxy" through.
+ *
+ * - Origin check: browsers send Origin on cross-site requests; reject any that isn't us,
+ *   so a web page you happen to visit can't drive the proxy.
+ * - JSON only: a cross-site HTML form can't send application/json without a CORS preflight,
+ *   which this server never approves.
+ * - Optional token (PROXY_TOKEN): for LAN mode, so other devices on the network need it.
+ */
+export function apiGuard({ token = '' } = {}) {
+    const tokenBuf = token ? Buffer.from(token) : null;
+
     const tokenMatches = (given) => {
         if (!tokenBuf) return true;
         const givenBuf = Buffer.from(String(given || ''));
@@ -39,25 +52,19 @@ export function requestGuard({ allowedHosts = [], token = '' } = {}) {
     };
 
     return (req, res, next) => {
-        if (!isAllowedHost(req.headers.host)) {
-            return res.status(403).type('text/plain').send('Host not allowed. Add it to ALLOWED_HOSTS to use this hostname.');
+        const origin = req.headers.origin;
+        if (origin) {
+            let originHost = null;
+            try { originHost = new URL(origin).host; } catch { /* "null" or malformed */ }
+            if (originHost !== req.headers.host) {
+                return res.status(403).json({ error: 'Cross-origin requests are not allowed' });
+            }
         }
-
-        if (req.path.startsWith('/api/')) {
-            const origin = req.headers.origin;
-            if (origin) {
-                let originHost = null;
-                try { originHost = new URL(origin).host; } catch { /* "null" or malformed */ }
-                if (originHost !== req.headers.host) {
-                    return res.status(403).json({ error: 'Cross-origin requests are not allowed' });
-                }
-            }
-            if (req.method === 'POST' && !req.is('application/json')) {
-                return res.status(415).json({ error: 'Content-Type must be application/json' });
-            }
-            if (!tokenMatches(req.get('x-proxy-token'))) {
-                return res.status(401).json({ error: 'Proxy token required', code: 'token_required' });
-            }
+        if (req.method === 'POST' && !req.is('application/json')) {
+            return res.status(415).json({ error: 'Content-Type must be application/json' });
+        }
+        if (!tokenMatches(req.get('x-proxy-token'))) {
+            return res.status(401).json({ error: 'Proxy token required', code: 'token_required' });
         }
         next();
     };
