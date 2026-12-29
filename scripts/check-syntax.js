@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = join(fileURLToPath(import.meta.url), '..', '..');
-const dirs = ['src', 'public/js', 'scripts', 'test'];
+const dirs = ['src', 'public/js', 'demo', 'scripts', 'test'];
 
 const walk = (dir) => readdirSync(dir).flatMap(name => {
     const full = join(dir, name);

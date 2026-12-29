@@ -8,13 +8,13 @@
 
 An API client that runs on your own computer, in your browser. No account, no cloud and nothing to build.
 
-[![Tests](https://github.com/aman0-007/api-proxy/actions/workflows/tests.yml/badge.svg)](https://github.com/aman0-007/api-proxy/actions/workflows/tests.yml)
+[![Tests](https://github.com/aman0-007/pelicurl/actions/workflows/tests.yml/badge.svg)](https://github.com/aman0-007/pelicurl/actions/workflows/tests.yml)
 [![Node.js 20.12+](https://img.shields.io/badge/Node.js-20.12+-111?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Imports cURL and OpenAPI](https://img.shields.io/badge/imports-cURL_%2B_OpenAPI-ffb224)](#bring-your-requests)
 [![One dependency](https://img.shields.io/badge/dependencies-1-ff7a3d)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-12355b)](LICENSE)
 
-[**Get started**](#run-it)
+[**Try the demo**](https://aman0-007.github.io/pelicurl/) · [Get started](#run-it)
 
 </div>
 
@@ -49,8 +49,8 @@ Paste a command into the URL bar, send it, look through the answer and save it f
 You need [Node.js](https://nodejs.org) 20.12 or newer.
 
 ```bash
-git clone https://github.com/aman0-007/api-proxy.git
-cd api-proxy
+git clone https://github.com/aman0-007/pelicurl.git
+cd pelicurl
 npm install
 npm start
 ```
@@ -65,6 +65,7 @@ Then open **http://localhost:3000**.
 | `npm run dev:lan` | Also lets phones and other devices on your network use it. Set `PROXY_TOKEN` first |
 | `npm test` | Runs the tests, without contacting anything outside |
 | `npm run lint` | Checks every script for syntax errors |
+| `npm run build:demo` | Builds the online demo into `dist/` |
 
 ### Settings
 
@@ -119,6 +120,12 @@ The server answers only its own page, so other websites cannot send requests thr
 - A few ports meant for other services, such as 6000, cannot be used.
 - Responses are held in memory. Use another tool for downloads of hundreds of megabytes.
 
+## The online demo
+
+[The demo](https://aman0-007.github.io/pelicurl/) is this same app without its server. A sample bookshop answers inside the
+page, so you can send requests and run a workflow straight away. Other addresses are asked from your browser, which many
+APIs refuse. That limit is the reason the real app has a server.
+
 ## Where things are
 
 ```
@@ -134,12 +141,13 @@ src/                       The server
   app.js                   The addresses it answers
   controllers/             Sends the request and reads the response
   middleware/              Decides who may use it
+demo/                      The sample API and banner for the online demo
 test/                      Tests for the server and the page's logic
 ```
 
 ## Contributing
 
-Found a problem? [Open an issue](https://github.com/aman0-007/api-proxy/issues/new/choose).
+Found a problem? [Open an issue](https://github.com/aman0-007/pelicurl/issues/new/choose).
 To change something yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence

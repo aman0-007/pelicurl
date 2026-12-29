@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const read = (file) => readFileSync(new URL(`../public/js/${file}`, import.meta.url), 'utf8');
 
-export function loadClient({ quota = Infinity } = {}) {
+export function loadClient({ quota = Infinity, demo = false } = {}) {
     const store = new Map();
     const toasts = [];
     const window = {
@@ -20,7 +20,7 @@ export function loadClient({ quota = Infinity } = {}) {
         document: { addEventListener() {} },
         addEventListener() {},
         dispatchEvent() {},
-        Event, CustomEvent, TextEncoder, TextDecoder, URL, URLSearchParams, Blob, btoa, atob, setTimeout, clearTimeout,
+        Event, CustomEvent, TextEncoder, TextDecoder, URL, URLSearchParams, Blob, FormData, Headers, DOMException, AbortSignal, btoa, atob, setTimeout, clearTimeout,
         console: { ...console, warn() {} }
     };
     window.window = window;
@@ -30,6 +30,10 @@ export function loadClient({ quota = Infinity } = {}) {
     }
     window.Toast.show = (message) => toasts.push(message);
     window.toasts = toasts;
+    if (demo) {
+        vm.runInContext(readFileSync(new URL('../demo/demo.js', import.meta.url), 'utf8'), window, { filename: 'demo.js' });
+        return window;
+    }
     // Capture what would go to the proxy, and answer with whatever the test sets
     window.sent = [];
     window.reply = { status: 200, statusText: 'OK', headers: {}, data: '' };

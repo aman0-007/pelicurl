@@ -5,13 +5,13 @@
   "description": "Send HTTP requests, test APIs and chain them into workflows, from your own computer. No account, no cloud, no build step.",
   "license": "MIT",
   "author": "aman0-007",
-  "homepage": "https://github.com/aman0-007/api-proxy#readme",
+  "homepage": "https://aman0-007.github.io/pelicurl/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/aman0-007/api-proxy.git"
+    "url": "git+https://github.com/aman0-007/pelicurl.git"
   },
   "bugs": {
-    "url": "https://github.com/aman0-007/api-proxy/issues"
+    "url": "https://github.com/aman0-007/pelicurl/issues"
   },
   "keywords": [
     "api-client",
@@ -32,6 +32,7 @@
     "dev:lan": "node src/index.js --lan",
     "start": "node src/index.js",
     "build": "echo 'No build step required'",
+    "build:demo": "node scripts/build-demo.js",
     "lint": "node scripts/check-syntax.js",
     "test": "node --test"
   },

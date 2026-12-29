@@ -1,0 +1,5 @@
+/* The strip under the header that says this is a demo */
+.demo-bar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; flex-shrink: 0; padding: 7px calc(14px + var(--safe-right)) 7px calc(14px + var(--safe-left)); background: var(--amber); color: var(--on-accent); font-size: 13px; font-weight: 600; text-align: center; }
+.demo-bar a { color: inherit; font-weight: 800; text-underline-offset: 3px; }
+.demo-bar a:focus-visible { outline: 2px solid var(--on-accent); }
+@media (max-width: 640px) { .demo-bar .demo-more { display: none; } }
